@@ -149,6 +149,18 @@ describe('Auth Routes', () => {
       expect(res.body.error.code).toBe('USERNAME_TAKEN');
     });
 
+    // G-4: a new database may have no admin until ADMIN_INITIAL_PASSWORD is set; the name stays reserved for it.
+    it.each(['admin', 'Admin', '  ADMIN  '])('should return 409 USERNAME_TAKEN for the reserved name %j even with no admin account', async (name) => {
+      expect(getDb().prepare('SELECT COUNT(*) c FROM users').get()).toEqual({ c: 0 });
+      const res = await request(await listenLocal(app))
+        .post('/api/auth/register')
+        .send({ username: name, password: 'pass123456' });
+
+      expect(res.status).toBe(409);
+      expect(res.body.error.code).toBe('USERNAME_TAKEN');
+      expect(getDb().prepare('SELECT COUNT(*) c FROM users').get()).toEqual({ c: 0 });
+    });
+
     it('should accept password with exactly 6 characters', async () => {
       const res = await request(await listenLocal(app))
         .post('/api/auth/register')

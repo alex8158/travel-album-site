@@ -1,6 +1,6 @@
 # Session Handoff
 
-Last updated: 2026-11-19 (round34). Update this file as work lands.
+Last updated: 2026-11-19 (round38). Update this file as work lands.
 
 ## Code baseline
 
@@ -152,3 +152,11 @@ Production stays PENDING until these are given (facts so far: `round28-s3-ruling
 4. Release plan to confirm: target SHA (currently `3f0dfed`), path (merge into `main` and fix the failing auto-deploy, or manual `deploy/update.sh` on the host), Node version on the host (18 now; 24 needs `gcc-c++ make` there), maintenance window.
 5. Rollback plan: to be written from the **full** diff between the confirmed deployed SHA and the candidate. `f071202` is only a historical comparison baseline. Preliminary facts for `f071202 → 4393ff4` (`round33-g24-headers-node24-docker/ROLLBACK-INPUTS.md`): additive, forward-only schema (18 tables, 9 columns, 32 indexes, 7 triggers that may reject old-code writes). Whether rollback needs a DB restore is **to be verified** (round34 `ROLLBACK-CORRECTION.md`): run the deployed SHA on a copy of a migrated DB and exercise its writes; if a restore is needed, media files stay untouched and rows added after the deploy are exported first and re-imported; new startup write `seedDefaultAudioTracks`; + `@anthropic-ai/sdk`; 31 new env names, none removed. Back up DB, `server/.env`, `data/.storage-type`, `dist/`, `public/`, `node_modules` or lockfile.
 6. Production test accounts (owner, other user, admin) and a test album that may be created and removed, for acceptance items P1-P8 (round22 §3.4).
+
+## First admin per deployment path (G-4, to verify once the path is chosen)
+
+There is no built-in admin password since the G-4 commit. A new database gets the `admin` account only when `ADMIN_INITIAL_PASSWORD` is set at start (README「首次管理员」). The name `admin` is reserved at registration. Open items by path:
+
+- Docker (`release.yml` job `docker`): the release notes' `docker run` (`release.yml:58-61`) passes neither `JWT_SECRET` (the production image exits without it) nor `ADMIN_INITIAL_PASSWORD`, and mounts no volume for `/app/server/data`. Update the notes, then verify on the chosen instance that the first admin can log in.
+- Host install, new machine (`deploy/setup.sh`): it copies `server/.env.example` to `server/.env` (`setup.sh:59-63`), where `ADMIN_INITIAL_PASSWORD` is commented out, so no admin is created until the operator sets it and restarts pm2. Decide whether `setup.sh` should prompt or stop, then verify the first admin login.
+- Host install, existing machine (`deploy/update.sh`, `deploy.yml`): the existing `admin` row is kept unchanged. If it still has the former default password, change it before the site is reachable (README「首次管理员」, 旧版本创建的数据库) and confirm the old password returns 401.

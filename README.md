@@ -82,7 +82,7 @@ npm run dev
 
 前端：http://localhost:5173 ，后端：http://localhost:3001
 
-首次启动自动创建管理员：用户名 `admin`，密码 `P8ssw2rd`，登录后请立即修改。
+首次启动时，若 `server/.env` 设置了 `ADMIN_INITIAL_PASSWORD`，会创建管理员 `admin` 并使用该密码；未设置则不创建管理员（没有内置默认密码）。详见下文「首次管理员」。
 
 ### Python ML 环境（可选）
 
@@ -147,23 +147,48 @@ LLM 逐对审查（Layer 2 可选）支持 OpenAI / Bedrock / DashScope，通过
 
 ## 生产部署
 
+### 首次管理员
+
+系统没有内置管理员密码。管理员账号 `admin` 只在以下条件同时满足时创建一次：数据库里还没有 `admin` 账号，且启动时环境变量 `ADMIN_INITIAL_PASSWORD` 已设置、不少于 6 个字符、不是旧版默认密码。条件不满足时不创建管理员，日志里有一行 `[init] admin account not created: ...` 说明原因（不会打印密码）。账号创建后，这个变量不再起作用：修改密码、角色走正常的账号管理功能，重启也不会覆盖。
+
+`admin` 这个用户名（不分大小写）保留给管理员，普通注册会提示「用户名已被占用」。没有管理员时，新注册的账号无法被审批，所以请在对外开放前完成下面的设置。
+
+**Docker**：变量用 `-e` 或 `--env-file` 传入（`-e 变量名` 不写值时，取当前终端里同名变量的值）；`JWT_SECRET` 也必须提供，重建容器时请沿用同一个值，否则已登录的用户需要重新登录；数据库目录 `/app/server/data` 和上传目录 `/app/server/uploads` 都要挂到数据卷，否则删除容器时数据库会一起丢失。
+
+```bash
+export JWT_SECRET="$(openssl rand -hex 32)"                      # 镜像以生产模式运行，必须提供 JWT_SECRET
+read -s ADMIN_INITIAL_PASSWORD && export ADMIN_INITIAL_PASSWORD   # 在终端里输入本实例专属密码，不会显示
+docker run -d -p 3001:3001 -e JWT_SECRET -e ADMIN_INITIAL_PASSWORD \
+  -v travel-db:/app/server/data -v travel-data:/app/server/uploads travel-album
+```
+
+**主机安装**（Release 包、`deploy/setup.sh`、`deploy/update.sh`）：在 `server/.env` 中加入一行 `ADMIN_INITIAL_PASSWORD=`，等号后填写本实例专属密码，然后启动或重启服务（如 `pm2 restart travel-album`）。服务启动时从 `server/.env` 读取该变量。
+
+**首次启动时漏配了**：数据不用清空，补上变量后在原数据上重启即可，管理员会在下次启动时创建。
+- Docker：容器的环境变量不能事后修改，需要删除容器后用**同样的数据卷**加上变量重新 `docker run`。如果当初没有给 `/app/server/data` 挂数据卷，删除前先用 `docker cp <容器名>:/app/server/data <本地目录>` 把数据库复制出来。在没有管理员期间，库里最多只有待审批的注册申请，不会有已上传的相册。
+- 主机安装：在 `server/.env` 补上变量后重启服务。
+
+**日志提示已有一个非管理员账号叫 `admin`**：这是名称保留之前注册的普通账号，系统不会改动它，也不会创建管理员。请先备份 `server/data/travel-album.db`，再与该账号的持有人确认处理方式（例如给它改一个用户名），处理后重启。
+
+**旧版本创建的数据库**：旧版本会用内置默认密码创建 `admin`，升级后这个账号保持不变。对外开放前必须改密：以 `admin` 登录后调用 `PUT /api/auth/password`（请求体含 `oldPassword` 与 `newPassword`），再确认用旧默认密码登录返回 401。如果旧密码可能已被他人使用，同时更换 `JWT_SECRET`，让已签发的登录令牌全部失效。
+
 ### 方式一：Docker 部署（推荐）
 
 从 GitHub Container Registry 拉取预构建镜像：
 
 ```bash
 docker pull ghcr.io/alex8158/travel-album-site:v1.0.0
-docker run -d -p 3001:3001 -v travel-data:/app/server/uploads ghcr.io/alex8158/travel-album-site:v1.0.0
+docker run -d -p 3001:3001 -e JWT_SECRET -e ADMIN_INITIAL_PASSWORD -v travel-db:/app/server/data -v travel-data:/app/server/uploads ghcr.io/alex8158/travel-album-site:v1.0.0
 ```
 
 或者本地构建：
 
 ```bash
 docker build -t travel-album .
-docker run -d -p 3001:3001 -v travel-data:/app/server/uploads travel-album
+docker run -d -p 3001:3001 -e JWT_SECRET -e ADMIN_INITIAL_PASSWORD -v travel-db:/app/server/data -v travel-data:/app/server/uploads travel-album
 ```
 
-访问 http://localhost:3001，首次启动自动创建管理员（admin / P8ssw2rd）。
+访问 http://localhost:3001。管理员 `admin` 的初始密码通过环境变量 `ADMIN_INITIAL_PASSWORD` 传入，数据库目录也要挂到数据卷，见下文「首次管理员」。
 
 注意：Docker 镜像不含 Python ML 环境，去重和模糊检测会自动回退到传统算法。
 

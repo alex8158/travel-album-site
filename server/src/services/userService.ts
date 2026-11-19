@@ -7,7 +7,23 @@ import { AppError } from '../middleware/errorHandler';
 import { hashPassword, verifyPassword } from './authService';
 
 const BCRYPT_ROUNDS = 12;
-const DEFAULT_ADMIN_PASSWORD = 'P8ssw2rd';
+/**
+ * G-4: the admin account's first password comes from this environment variable, set per instance in
+ * `server/.env` or the container env file (like `JWT_SECRET`). It is read only when no `admin` account
+ * exists; an existing account is never changed. There is no built-in fallback password.
+ */
+export const ADMIN_INITIAL_PASSWORD_ENV = 'ADMIN_INITIAL_PASSWORD';
+/** The former hard-coded default. Refused as an initial password; never used to create an account. */
+const HISTORICAL_DEFAULT_ADMIN_PASSWORD = 'P8ssw2rd';
+/**
+ * The built-in admin's username. Reserved for it: self-registration may not take it (any letter case), since a
+ * new database can run without an admin until ADMIN_INITIAL_PASSWORD is set, and a registered `admin` row would
+ * then block the real one from being created.
+ */
+export const ADMIN_USERNAME = 'admin';
+export function isReservedUsername(username: string): boolean {
+  return username.trim().toLowerCase() === ADMIN_USERNAME;
+}
 
 interface UserRow {
   id: string;
@@ -31,17 +47,37 @@ function rowToUser(row: UserRow): User {
 }
 
 export function createDefaultAdmin(db: Database.Database): void {
-  const existing = db.prepare('SELECT id FROM users WHERE username = ?').get('admin');
-  if (existing) return;
+  const existing = db.prepare('SELECT id, role FROM users WHERE username = ?').get(ADMIN_USERNAME) as
+    { id: string; role: string } | undefined;
+  if (existing) {
+    // Never modified here. A non-admin account with this name (registered before the name was reserved) keeps
+    // its identity; the admin cannot be created until the operator resolves it (README, 首次管理员).
+    if (existing.role !== 'admin') {
+      console.warn(`[init] admin account not created: an existing non-admin account already uses the name "${ADMIN_USERNAME}" (left unchanged). See README "首次管理员".`);
+    }
+    return;
+  }
+
+  const initial = process.env[ADMIN_INITIAL_PASSWORD_ENV];
+  const problem = !initial ? 'is not set'
+    : initial.length < 6 ? 'is shorter than 6 characters'
+    : initial === HISTORICAL_DEFAULT_ADMIN_PASSWORD ? 'is the former built-in default'
+    : null;
+  if (problem) {
+    // Fail closed: no admin account until an instance-specific password is configured (value never logged).
+    console.warn(`[init] admin account not created: ${ADMIN_INITIAL_PASSWORD_ENV} ${problem}. Set it and restart.`);
+    return;
+  }
 
   const id = uuidv4();
-  const passwordHash = bcrypt.hashSync(DEFAULT_ADMIN_PASSWORD, BCRYPT_ROUNDS);
+  const passwordHash = bcrypt.hashSync(initial!, BCRYPT_ROUNDS);
   const now = new Date().toISOString();
 
   db.prepare(
     `INSERT INTO users (id, username, password_hash, role, status, created_at, updated_at)
      VALUES (?, ?, ?, 'admin', 'active', ?, ?)`
   ).run(id, 'admin', passwordHash, now, now);
+  console.log(`[init] admin account created from ${ADMIN_INITIAL_PASSWORD_ENV}`);
 }
 
 export function migrateOrphanedData(db: Database.Database): void {
@@ -68,7 +104,7 @@ export async function register(username: string, password: string): Promise<User
 
   const db = getDb();
   const existing = db.prepare('SELECT id FROM users WHERE username = ?').get(username.trim());
-  if (existing) {
+  if (existing || isReservedUsername(username)) {
     throw new AppError(409, 'USERNAME_TAKEN', '用户名已被占用');
   }
 

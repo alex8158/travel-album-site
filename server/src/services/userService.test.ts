@@ -23,6 +23,9 @@ import {
   listUsers,
   listPendingUsers,
   getUserById,
+  createDefaultAdmin,
+  initDefaultData,
+  ADMIN_INITIAL_PASSWORD_ENV,
 } from './userService';
 import { verifyPassword } from './authService';
 
@@ -90,6 +93,98 @@ describe('UserService', () => {
     testDb.close();
   });
 
+  // G-4: no built-in admin password. The first admin password comes from ADMIN_INITIAL_PASSWORD only.
+  describe('createDefaultAdmin (G-4)', () => {
+    const FORMER_DEFAULT = 'P8ssw2rd';
+    let saved: string | undefined;
+    beforeEach(() => { saved = process.env[ADMIN_INITIAL_PASSWORD_ENV]; delete process.env[ADMIN_INITIAL_PASSWORD_ENV]; });
+    afterEach(() => { if (saved === undefined) delete process.env[ADMIN_INITIAL_PASSWORD_ENV]; else process.env[ADMIN_INITIAL_PASSWORD_ENV] = saved; });
+    const adminRow = () => testDb.prepare("SELECT * FROM users WHERE username = 'admin'").get() as
+      { id: string; password_hash: string; role: string; status: string } | undefined;
+
+    it('new database, variable not set: no admin account, so no fixed password can log in', () => {
+      initDefaultData(testDb);
+      expect(adminRow()).toBeUndefined();
+      expect(testDb.prepare('SELECT COUNT(*) c FROM users').get()).toEqual({ c: 0 });
+    });
+
+    it.each([
+      ['empty', ''],
+      ['shorter than 6 characters', 'abc12'],
+      ['the former built-in default', FORMER_DEFAULT],
+    ])('variable %s: no admin account (no fallback to a fixed password)', (_label, value) => {
+      process.env[ADMIN_INITIAL_PASSWORD_ENV] = value;
+      createDefaultAdmin(testDb);
+      expect(adminRow()).toBeUndefined();
+    });
+
+    it('new database, variable set: active admin with that password; the former default does not work', async () => {
+      process.env[ADMIN_INITIAL_PASSWORD_ENV] = 'instance-specific-1';
+      initDefaultData(testDb);
+      const row = adminRow()!;
+      expect(row).toMatchObject({ role: 'admin', status: 'active' });
+      expect(await verifyPassword('instance-specific-1', row.password_hash)).toBe(true);
+      expect(await verifyPassword(FORMER_DEFAULT, row.password_hash)).toBe(false);
+    });
+
+    it('existing database, restart: the password the admin set stays valid; the variable is not re-applied', async () => {
+      process.env[ADMIN_INITIAL_PASSWORD_ENV] = 'instance-specific-1';
+      initDefaultData(testDb);
+      const { id } = adminRow()!;
+      await changePassword(id, 'instance-specific-1', 'admin-chose-this');
+      const hashAfterChange = adminRow()!.password_hash;
+      for (const value of ['instance-specific-1', 'some-other-value', undefined]) {
+        if (value === undefined) delete process.env[ADMIN_INITIAL_PASSWORD_ENV]; else process.env[ADMIN_INITIAL_PASSWORD_ENV] = value;
+        initDefaultData(testDb); // what getDb() runs at every start
+        expect(adminRow()!.password_hash).toBe(hashAfterChange);
+      }
+      expect(await verifyPassword('admin-chose-this', adminRow()!.password_hash)).toBe(true);
+      expect(await verifyPassword('instance-specific-1', adminRow()!.password_hash)).toBe(false);
+    });
+
+    it('existing admin created with the former default is left unchanged (must be changed before going public)', async () => {
+      insertUser({ username: 'admin', role: 'admin', password_hash: bcrypt.hashSync(FORMER_DEFAULT, 4) });
+      const before = adminRow()!.password_hash;
+      process.env[ADMIN_INITIAL_PASSWORD_ENV] = 'instance-specific-1';
+      initDefaultData(testDb);
+      expect(adminRow()!.password_hash).toBe(before);
+      expect(await verifyPassword(FORMER_DEFAULT, before)).toBe(true);
+    });
+
+    it('first start without the variable, then the variable added: the admin is created on the same database', async () => {
+      initDefaultData(testDb);
+      expect(adminRow()).toBeUndefined();
+      process.env[ADMIN_INITIAL_PASSWORD_ENV] = 'set-after-first-start';
+      initDefaultData(testDb);
+      expect(adminRow()).toMatchObject({ role: 'admin', status: 'active' });
+      expect(await verifyPassword('set-after-first-start', adminRow()!.password_hash)).toBe(true);
+    });
+
+    it('a historical non-admin account named admin keeps its identity; no admin is created and a hint is logged', () => {
+      const id = insertUser({ username: 'admin', role: 'regular', status: 'pending' });
+      const before = testDb.prepare('SELECT * FROM users WHERE id = ?').get(id);
+      process.env[ADMIN_INITIAL_PASSWORD_ENV] = 'instance-specific-1';
+      const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
+      try {
+        initDefaultData(testDb);
+        expect(testDb.prepare('SELECT * FROM users WHERE id = ?').get(id)).toEqual(before);
+        expect(testDb.prepare("SELECT COUNT(*) c FROM users WHERE role = 'admin'").get()).toEqual({ c: 0 });
+        expect(warn.mock.calls.flat().join(' ')).toMatch(/non-admin account already uses the name "admin"/);
+        expect(warn.mock.calls.flat().join(' ')).not.toContain('instance-specific-1');
+      } finally { warn.mockRestore(); }
+    });
+
+    it('orphaned trips are assigned once an admin exists', () => {
+      const now = new Date().toISOString();
+      testDb.prepare('INSERT INTO trips (id, title, user_id, created_at, updated_at) VALUES (?, ?, NULL, ?, ?)').run('t-orphan', 't', now, now);
+      initDefaultData(testDb); // no variable: no admin, trip stays unassigned
+      expect(testDb.prepare("SELECT user_id FROM trips WHERE id = 't-orphan'").get()).toEqual({ user_id: null });
+      process.env[ADMIN_INITIAL_PASSWORD_ENV] = 'instance-specific-1';
+      initDefaultData(testDb);
+      expect(testDb.prepare("SELECT user_id FROM trips WHERE id = 't-orphan'").get()).toEqual({ user_id: adminRow()!.id });
+    });
+  });
+
   describe('register', () => {
     it('should create a pending user with hashed password', async () => {
       const user = await register('newuser', 'password123');
@@ -119,6 +214,11 @@ describe('UserService', () => {
     it('should accept password of exactly 6 chars', async () => {
       const user = await register('user1', '123456');
       expect(user.status).toBe('pending');
+    });
+
+    it.each(['admin', 'ADMIN', ' Admin '])('should reject the reserved name %j (G-4)', async (name) => {
+      await expect(register(name, 'password123')).rejects.toMatchObject({ statusCode: 409, code: 'USERNAME_TAKEN' });
+      expect(testDb.prepare('SELECT COUNT(*) c FROM users').get()).toEqual({ c: 0 });
     });
 
     it('should reject duplicate username', async () => {

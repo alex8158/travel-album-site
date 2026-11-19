@@ -4,7 +4,7 @@ import { getDb } from '../database';
 import { hashPassword, verifyPassword, signToken } from '../services/authService';
 import { AppError } from '../middleware/errorHandler';
 import { authMiddleware, requireAuth } from '../middleware/auth';
-import { changePassword, disableUser } from '../services/userService';
+import { changePassword, disableUser, isReservedUsername } from '../services/userService';
 
 interface UserRow {
   id: string;
@@ -69,7 +69,8 @@ router.post('/register', async (req: Request, res: Response, next: NextFunction)
 
     const db = getDb();
     const existing = db.prepare('SELECT id FROM users WHERE username = ?').get(username.trim());
-    if (existing) {
+    // The built-in admin's name is reserved (G-4): a new database may not have the admin yet.
+    if (existing || isReservedUsername(username)) {
       throw new AppError(409, 'USERNAME_TAKEN', '用户名已被占用');
     }
 
