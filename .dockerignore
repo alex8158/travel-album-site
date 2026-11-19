@@ -1,8 +1,22 @@
-node_modules
-dist
-uploads
-*.db
-*.sqlite
+# Build context for `docker build .` from a working copy. Docker matches a pattern without `**/` only at the
+# context root, so nested node_modules, dist, .env and databases need `**/` to be excluded.
 .git
-.DS_Store
-server/data/.jwt-secret
+**/node_modules
+**/dist
+**/*.tsbuildinfo
+**/.env
+**/*.pem
+**/uploads
+**/*.db
+**/*.db-shm
+**/*.db-wal
+**/*.sqlite
+server/data/*
+!server/data/default-audio
+server/.tmp
+server/public
+server/python/.venv
+server/python/models
+**/__pycache__
+**/.DS_Store
+.claude
