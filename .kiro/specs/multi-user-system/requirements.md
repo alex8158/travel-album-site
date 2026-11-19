@@ -80,6 +80,7 @@
 8. WHEN 注册成功时, THE 系统 SHALL 返回 201 与 `{ message, user: { id, username, status: 'pending' } }`，且**不签发令牌、不自动登录**
 9. THE 系统 SHALL NOT 提供任何"首个注册用户自动成为管理员"的逻辑
 10. THE 前端 RegisterPage SHALL 在注册成功后展示"等待管理员审批"的提示界面，而非跳转到已登录状态
+11. WHEN `username` 去除首尾空格后不区分大小写等于 `admin` 时, THE 系统 SHALL 返回 409，错误码 `USERNAME_TAKEN`。该名称保留给 Default_Admin：新库在设置初始密码前可以没有管理员（见需求 6 AC 2，2026-11-19 新增，G-4）
 
 ## 需求 3：登录与会话签发
 
@@ -141,9 +142,10 @@
 
 ### 验收标准
 
-1. WHEN 数据库中不存在用户名为 `admin` 的账户时, THE `createDefaultAdmin()` SHALL 创建该账户，`role = 'admin'`、`status = 'active'`
-2. THE 系统 SHALL 使用源码中的常量 `DEFAULT_ADMIN_PASSWORD`（位于 `server/src/services/userService.ts`）作为 Default_Admin 的初始密码
-3. WHEN 用户名为 `admin` 的账户已存在时, THE `createDefaultAdmin()` SHALL 直接返回，不做任何修改
+1. WHEN 数据库中不存在用户名为 `admin` 的账户、且 AC 2 规定的初始密码有效时, THE `createDefaultAdmin()` SHALL 创建该账户，`role = 'admin'`、`status = 'active'`
+2. THE 部署者 SHALL 在首次初始化时通过环境变量 `ADMIN_INITIAL_PASSWORD` 提供该实例专用的 Default_Admin 初始密码。THE `createDefaultAdmin()` SHALL 仅在用户名为 `admin` 的账户尚不存在、该值符合密码规则（长度不少于 6）且不同于历史默认值时创建 Default_Admin；WHEN 该值缺失或无效时, THE 系统 SHALL 跳过创建，日志只说明原因、不含密码值。源码中 SHALL NOT 存在可用于创建账户的默认密码。已有账户的密码与角色由原有账号管理流程维护，本条不修改
+    > 2026-11-19 修订（G-4，用户批准）。原文：「THE 系统 SHALL 使用源码中的常量 `DEFAULT_ADMIN_PASSWORD`（位于 `server/src/services/userService.ts`）作为 Default_Admin 的初始密码」。
+3. WHEN 用户名为 `admin` 的账户已存在时, THE `createDefaultAdmin()` SHALL 直接返回，不做任何修改；若该账户不是管理员角色，SHALL 只输出处理提示日志（2026-11-19 补充，G-4）
 4. THE `migrateOrphanedData()` SHALL 把 `trips.user_id IS NULL` 与 `media_items.user_id IS NULL` 的记录归属给 Default_Admin
 5. THE `initDefaultData()` SHALL 依次执行 `createDefaultAdmin()` 与 `migrateOrphanedData()`，并由 `getDb()` 在 `initTables()` 之后调用
 6. THE 系统 SHALL NOT 强制 Default_Admin 在首次登录时修改密码（见缺口 G-4）
@@ -386,6 +388,7 @@ JWT 有效期 7 天，没有刷新机制、黑名单或版本号。账户被 `di
 
 **G-4 默认管理员密码硬编码在源码中且不强制修改**
 `DEFAULT_ADMIN_PASSWORD` 是 `server/src/services/userService.ts` 里的字符串常量，会进入版本库与构建产物；首次登录后也没有强制改密流程。
+**2026-11-19 状态更新：已实施、本地已验证（提交 `00ba90c`）。** 上文保留为登记时的记录。内置密码已移除，初始密码改由 `ADMIN_INITIAL_PASSWORD` 提供（需求 6 AC 1–3），`admin` 名称在注册时保留（需求 2 AC 11）。证据：`travel-album-acceptance/g21/20261102T023422Z/round37-g4-admin-credential/`、`round38-g4-commit/`。正式开放前仍须确认目标实例已使用专属管理员凭据；沿用历史默认密码的旧库须先改密（README「首次管理员」）。首次登录强制改密仍未实现（需求 6 AC 6 不变）。
 
 **G-5 登录无速率限制与失败锁定**
 `POST /api/auth/login` 没有任何节流、验证码或连续失败锁定，可被暴力枚举。
@@ -778,7 +781,7 @@ tier slideshow 视频由 `highlightTierSelector.triggerTierSlideshow()` 自动�
 | P1 | G-20 | 2026-10-09 已实现、未验收：剩余项是 CI 上真实 ffmpeg 测试与浏览器实测。merged 视频的继承缺陷（同条附注）仍未处理。2026-10-28：tier slideshow 部分已关闭、已验收（CI run 38045557514 @ `c17be30` + 浏览器实测，见 `acceptance/c2-browser-acceptance.md`）；merged 视频继承缺陷、孤儿文件清理与性能遗留项仍开放 |
 | P0 | G-12 | 纯前端修复，无安全风险，直接改善错误提示 |
 | P0 | G-7 | 未保护的前端路由，改动面小（原与 G-6 同列，G-6 已于 2026-09-02 裁定为非缺陷，见上） |
-| P1 | G-4 | 凭证进版本库，建议改为环境变量注入 + 首登强制改密 |
+| P1 | G-4 | 凭证进版本库，建议改为环境变量注入 + 首登强制改密。2026-11-19：环境变量注入已实施、本地已验证（`00ba90c`）；首登强制改密未做 |
 | P1 | G-2、G-3 | 需要引入令牌版本或短期令牌 + 刷新，属于会话机制变更 |
 | P1 | G-5 | 登录节流 |
 | P2 | G-10、G-11 | 内部重构，收敛重复逻辑 |
