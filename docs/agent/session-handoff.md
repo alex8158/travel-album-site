@@ -170,9 +170,10 @@ Order: G-23 record → G-25 rest → G-2 → G-5 → remaining 本版必做 / �
 | 1 | AGENTS.md §18 + this tracker | done | see git log | — | — |
 | 2 | G-23 record (priority table; entry is protected) | done | `ad11a98` | `round39-g25-media-records/RESULTS.md` §4 | — |
 | 3 | G-25 rest: duplicate-group routes | done (local; production re-test with deploy) | `189babd` | `round40-continuous/g25-dup/` | — |
-| 4 | G-2 token revocation on status change | in progress | — | — | design: auth middleware checks the account in the DB |
+| 4 | G-2 token stops working when the account is disabled/pending/gone; role from account | done (local) | `4098d70` | `round40-continuous/g2/` | per-token revocation (logout, password change) → G-3, needs schema approval |
+| 5 | G-5 login rate limit | in progress | — | — | in-memory limiter in the login route |
 
 Pending decisions (need the user): see the list at the end of this section.
 
 Pending-decision list:
-- (none yet)
+- G-3 server-side logout / per-token revocation: needs a schema change (token version or revocation table). Approve the schema change, or accept G-3 as not blocking (your round39 ruling) and leave it.
