@@ -69,6 +69,8 @@ export default function LoginPage() {
         setError('账户已被禁用');
       } else if (code === 'INVALID_CREDENTIALS') {
         setError('用户名或密码错误');
+      } else if (code === 'TOO_MANY_ATTEMPTS') {
+        setError('登录失败次数过多，请稍后再试');
       } else {
         setError('登录失败，请稍后重试');
       }

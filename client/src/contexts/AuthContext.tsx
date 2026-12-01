@@ -90,7 +90,8 @@ export function AuthProvider({ children }: { children: ReactNode }) {
 
     if (!res.ok) {
       const body = await res.json().catch(() => ({}));
-      throw new Error(body.code || body.message || 'Login failed');
+      // Server errors are `{ error: { code, message } }` (G-12); the flat form is kept as a fallback.
+      throw new Error(body.error?.code || body.code || body.error?.message || body.message || 'Login failed');
     }
 
     const data = await res.json();
@@ -121,7 +122,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
 
     if (!res.ok) {
       const body = await res.json().catch(() => ({}));
-      throw new Error(body.code || body.message || 'Registration failed');
+      throw new Error(body.error?.code || body.code || body.error?.message || body.message || 'Registration failed');
     }
     // Register doesn't auto-login; user is pending approval
   }, []);
