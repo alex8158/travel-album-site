@@ -5,6 +5,7 @@ import { hashPassword, verifyPassword, signToken } from '../services/authService
 import { AppError } from '../middleware/errorHandler';
 import { authMiddleware, requireAuth } from '../middleware/auth';
 import { changePassword, disableUser, isReservedUsername } from '../services/userService';
+import { loginRetryAfterSeconds, recordLoginFailure, recordLoginSuccess } from '../services/loginThrottle';
 
 interface UserRow {
   id: string;
@@ -22,11 +23,20 @@ const router = Router();
 router.post('/login', async (req: Request, res: Response, next: NextFunction) => {
   try {
     const { username, password } = req.body;
+    const client = req.ip ?? 'unknown';
+
+    // G-5: throttled before the account is read or a password compared.
+    const wait = loginRetryAfterSeconds(client, username);
+    if (wait > 0) {
+      res.setHeader('Retry-After', String(wait));
+      throw new AppError(429, 'TOO_MANY_ATTEMPTS', '登录失败次数过多，请稍后再试');
+    }
 
     const db = getDb();
     const user = db.prepare('SELECT * FROM users WHERE username = ?').get(username) as UserRow | undefined;
 
     if (!user) {
+      recordLoginFailure(client, username);
       throw new AppError(401, 'INVALID_CREDENTIALS', '用户名或密码错误');
     }
 
@@ -40,8 +50,10 @@ router.post('/login', async (req: Request, res: Response, next: NextFunction) =>
 
     const passwordMatch = await verifyPassword(password, user.password_hash);
     if (!passwordMatch) {
+      recordLoginFailure(client, username);
       throw new AppError(401, 'INVALID_CREDENTIALS', '用户名或密码错误');
     }
+    recordLoginSuccess(client, username);
 
     const token = signToken({ userId: user.id, role: user.role as 'admin' | 'regular' });
 

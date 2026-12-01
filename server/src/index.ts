@@ -41,6 +41,9 @@ import { authMiddleware } from './middleware/auth';
 import { createUploadsAccessHandler } from './routes/uploadsAccess';
 
 const app = express();
+// G-5: the login throttle keys on req.ip. Trust X-Forwarded-For only from a proxy on loopback or a private
+// network (nginx on the host, Docker's bridge), so behind such a proxy req.ip is the real client address.
+app.set('trust proxy', 'loopback, linklocal, uniquelocal');
 const PORT = process.env.PORT || 3001;
 
 // Middleware

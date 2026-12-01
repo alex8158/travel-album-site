@@ -8,6 +8,7 @@ import { getDb, closeDb } from '../database';
 import authRouter from './auth';
 import { globalErrorHandler } from '../middleware/errorHandler';
 import { signToken } from '../services/authService';
+import { resetLoginThrottle } from '../services/loginThrottle';
 
 const app = express();
 app.use(express.json());
@@ -42,7 +43,14 @@ describe('Auth Routes', () => {
     db.exec('DELETE FROM media_items');
     db.exec('DELETE FROM duplicate_groups');
     db.exec('DELETE FROM trips');
+    // Rows other files may leave behind that reference users (e.g. degradationStrategy.test.ts leaves
+    // ai_usage_records after its last test); without this, the file fails when it runs after them.
+    db.exec('DELETE FROM ai_usage_records');
+    db.exec('DELETE FROM ai_budget_configs');
+    db.exec('DELETE FROM slideshow_jobs');
+    db.exec('DELETE FROM audio_tracks WHERE user_id IN (SELECT id FROM users)');
     db.exec('DELETE FROM users');
+    resetLoginThrottle();
   });
 
   afterEach(() => {
@@ -104,6 +112,36 @@ describe('Auth Routes', () => {
 
       expect(res.status).toBe(403);
       expect(res.body.error.code).toBe('ACCOUNT_DISABLED');
+    });
+  });
+
+  describe('POST /api/auth/login throttling (G-5)', () => {
+    const login = async (username: string, password: string) =>
+      request(await listenLocal(app)).post('/api/auth/login').send({ username, password });
+
+    it('after 5 wrong passwords the 6th attempt is 429 with Retry-After, even with the right password', async () => {
+      seedUser({ username: 'victim', password: 'right-pass-1', status: 'active' });
+      for (let i = 0; i < 5; i++) expect((await login('victim', `wrong-${i}`)).status).toBe(401);
+      const blocked = await login('victim', 'right-pass-1');
+      expect(blocked.status).toBe(429);
+      expect(blocked.body.error.code).toBe('TOO_MANY_ATTEMPTS');
+      expect(Number(blocked.headers['retry-after'])).toBeGreaterThan(0);
+      expect(blocked.body.token).toBeUndefined();
+    });
+
+    it('unknown usernames count too; another username from the same client is still allowed', async () => {
+      seedUser({ username: 'bystander', password: 'right-pass-2', status: 'active' });
+      for (let i = 0; i < 5; i++) expect((await login('nobody-here', 'x12345')).status).toBe(401);
+      expect((await login('nobody-here', 'x12345')).status).toBe(429);
+      expect((await login('bystander', 'right-pass-2')).status).toBe(200);
+    });
+
+    it('a successful login resets the counter for that username', async () => {
+      seedUser({ username: 'forgetful', password: 'right-pass-3', status: 'active' });
+      for (let i = 0; i < 4; i++) await login('forgetful', 'nope123');
+      expect((await login('forgetful', 'right-pass-3')).status).toBe(200);
+      for (let i = 0; i < 4; i++) expect((await login('forgetful', 'nope123')).status).toBe(401);
+      expect((await login('forgetful', 'right-pass-3')).status).toBe(200);
     });
   });
 
