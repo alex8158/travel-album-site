@@ -168,6 +168,9 @@ Order: G-23 record → G-25 rest → G-2 → G-5 → remaining 本版必做 / �
 | # | Item | Status | Commit | Evidence | Next step |
 | --- | --- | --- | --- | --- | --- |
 | 1 | AGENTS.md §18 + this tracker | done | see git log | — | — |
+| 2 | G-23 record (priority table; entry is protected) | done | `ad11a98` | `round39-g25-media-records/RESULTS.md` §4 | — |
+| 3 | G-25 rest: duplicate-group routes | done (local; production re-test with deploy) | `189babd` | `round40-continuous/g25-dup/` | — |
+| 4 | G-2 token revocation on status change | in progress | — | — | design: auth middleware checks the account in the DB |
 
 Pending decisions (need the user): see the list at the end of this section.
 
