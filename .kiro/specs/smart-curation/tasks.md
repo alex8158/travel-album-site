@@ -150,8 +150,9 @@ Replace the existing `aiScreening` pipeline stage with a two-phase Smart Curatio
 >
 > 补录依据：`aiReview.ts`、`aiFinalDedup.ts`、`similarityGrouper.ts`、`runTripProcessingPipeline.ts` 的当前实现。
 
-- [ ] 11. 【待验证】Phase 2 — AI per-photo review
-  - [ ] 11.1 【待验证】实现 `runAIReview`（`server/src/services/smartCuration/aiReview.ts`）
+- [x] 11. Phase 2 — AI per-photo review（2026-11-19 验证）
+  - [x] 11.1 实现 `runAIReview`（`server/src/services/smartCuration/aiReview.ts`）
+    > 2026-11-19 验证：代码与下列描述一致，行为由 `__tests__/aiReview.test.ts`（`d65045e`）覆盖：5 张一批、只写 `status`/`trashed_reason`、批失败或无法解析时整批保留并计入 `vlmCallsFailed`、无 VLM 时跳过。与描述的差异：跳过条件是 `isVLMAvailable()`（当前所选 provider 的密钥，DashScope 时即 `DASHSCOPE_API_KEY`），不只看 `DASHSCOPE_API_KEY`。
     - 加载 trip 内全部 `status = 'active'` 照片，按固定批次大小切分（`BATCH_SIZE = 5`）
     - 每批一次 VLM 调用，逐张独立 keep/trash 判断（无组上下文、不做组内择优）
     - trash 原因限定为 `blurry` / `low_subject_quality` / `low_aesthetic_quality` / `low_video_value`
@@ -163,19 +164,21 @@ Replace the existing `aiScreening` pipeline stage with a two-phase Smart Curatio
     - VLM 批次并发上限 `VLM_CONCURRENCY = 3`，批内取图并发 `PER_BATCH_IMAGE_CONCURRENCY = 5`
     - _Requirements: 10.1, 10.2, 10.3, 10.4, 10.5, 10.6, 10.7, 10.8, 10.9, 10.10, 10.11, 10.12, 10.13_
 
-  - [ ] 11.2 【待验证】将 `aiReview` 接入流水线为独立阶段
+  - [x] 11.2 将 `aiReview` 接入流水线为独立阶段
+    > 2026-11-19 验证：`runTripProcessingPipeline.ts:670-697` 为独立阶段，有自己的 `onProgress('aiReview', …)`、失败记入 `stageErrors` 后继续、共享 `vlmCallStats`，在 `analyze`（L819）之前。与描述的差异：流水线已没有单独的 `smartCuration` 阶段（由 `globalSimilarity` → `reduce` → `write` 取代），`aiReview` 位于 `write` 之后；需求 10.14 的「smartCuration 之后」按此理解，未改需求原文。
     - 在 `runTripProcessingPipeline.ts` 中于 `smartCuration` 之后、`analyze` 之前执行（约 L673–695）
     - 独立的 `onProgress('aiReview', ...)` 进度回调
     - 阶段级错误隔离：失败时记入 `stageErrors` 并继续后续阶段
     - 共享 `vlmCallStats` tracker
     - _Requirements: 10.14_
 
-  - [ ]* 11.3 为 `runAIReview` 补测试
+  - [x]* 11.3 为 `runAIReview` 补测试（`d65045e`，`__tests__/aiReview.test.ts`）
     - 批次切分、保守回退（批失败保留全部）、无 API key 跳过、软删除不变式
     - _Requirements: 10.1, 10.9, 10.10, 10.11_
 
-- [ ] 12. 【待验证】需求 11 — 连拍场景的相似度阈值校准
-  - [ ] 12.1 【待验证】校准 `similarityGrouper.ts` 的两档阈值
+- [x] 12. 需求 11 — 连拍场景的相似度阈值校准（2026-11-19 验证）
+  - [x] 12.1 校准 `similarityGrouper.ts` 的两档阈值
+    > 2026-11-19 验证：默认 0.98 / 0.80、两个环境变量覆盖、NEAR > EXACT 时告警不中断，由 `__tests__/similarityThresholds.test.ts`（`d65045e`）覆盖。
     - `EXACT_DUPLICATE_THRESHOLD` 默认 0.98（自 0.94 上调），使 0.94–0.98 区间的人物连拍进入近似重复档交由 VLM 评估
     - `NEAR_DUPLICATE_THRESHOLD` 默认 0.80（自 0.86 下调），因 DINOv2-small 低估水下低对比度照片的近似度
     - 两者分别支持 `SMART_CURATION_EXACT_THRESHOLD` / `SMART_CURATION_NEAR_THRESHOLD` 环境变量覆盖

@@ -176,10 +176,13 @@ Order: G-23 record → G-25 rest → G-2 → G-5 → remaining 本版必做 / �
 | 7 | G-12 client reads `error.code`; 429 message | done (local) | `e76cdeb` | `round40-continuous/g12-g7/` | — |
 | 8 | G-7 `/settings` behind ProtectedRoute | done (local) | `4ec9982` | `round40-continuous/g12-g7/` | SettingsPage toggle without token → pending list |
 | 9 | async-processing required tests 6.1–9.1 | done (local) | `f776321` | `round40-continuous/async/` | — |
-| 10 | video-upload-pipeline 5.3b doc/code mismatch; smart-curation 11.1/11.2/12.1 【待验证】 | in progress | — | — | check code against the task text |
+| 10 | video-upload-pipeline 5.3b (route existed; test added) | done (local) | `87090ea` | `round40-continuous/s53b/` | — |
+| 11 | smart-curation 11.1/11.2/11.3/12.1 verified with tests | done (local) | `d65045e` | `round40-continuous/sc/` | 13.1/13.2 need the requirement-12 decision → pending list |
+| 12 | Real-image integrated check (G-25, G-2, G-5, G-7, G-12) | in progress | — | — | build image from HEAD, isolated volume |
 
 Pending decisions (need the user): see the list at the end of this section.
 
 Pending-decision list:
 - SettingsPage (`client/src/pages/SettingsPage.tsx`, a kept working-tree file) calls `PUT /api/trips/:id/visibility` with plain `axios` and no token; the server requires login, so the page's visibility toggle most likely fails for owners too (code inference). The file may not be edited under the kept-items rule: allow editing it (switch to `authFetch`), or keep it as is.
+- smart-curation 需求 12 (tasks 13.1/13.2): `runAIFinalDedup` is no longer called; `sceneDedup` replaced it. Choose: (1) keep 需求 12 marked as superseded with the code kept for rollback, (2) rewrite 需求 12 to describe sceneDedup, (3) retire 需求 12 and leave cross-photo dedup to `photo-curation-fix`.
 - G-3 server-side logout / per-token revocation: needs a schema change (token version or revocation table). Approve the schema change, or accept G-3 as not blocking (your round39 ruling) and leave it.

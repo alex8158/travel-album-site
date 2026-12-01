@@ -104,8 +104,8 @@ Incrementally build the video upload pipeline: extend StorageProvider with multi
     - Validate uploadId from query param (409 if mismatch)
     - _Requirements: R4-AC1, R4-AC2, R4-AC3, R18-AC4_
 
-  - [ ] 5.3b Create `PUT /api/uploads/:mediaId/simple` endpoint (local storage simple relay)
-    > **【先保留】** 经用户确认暂不推进，也不关闭。本 spec 唯一未完成的必做任务。详见文末「当前状态」。
+  - [x] 5.3b Create `PUT /api/uploads/:mediaId/simple` endpoint (local storage simple relay)
+    > 2026-11-19：端点早已存在（`server/src/routes/uploads.ts:194-220`，提交 `7e16042`），前端 `VideoUploader` 在本地存储的 simple 模式下实际调用它；第 36 轮在试用站实测可用，`87090ea` 补了路由测试（`uploadsSimple.test.ts`）。原「先保留 / 未实现」的记录与代码不符，据此关闭。
 
     - Stream complete file to target path via StorageProvider.save()
     - Return ETag on success
@@ -243,7 +243,7 @@ Incrementally build the video upload pipeline: extend StorageProvider with multi
 
 ## 当前状态
 
-必做任务 29 / 30 完成，唯一未完成项是 **5.3b**。
+必做任务 30 / 30 完成（2026-11-19：5.3b 已核实存在并补测试，`87090ea`）。下表保留原记录。
 
 | 任务 | 状态 | 说明 |
 | --- | --- | --- |
