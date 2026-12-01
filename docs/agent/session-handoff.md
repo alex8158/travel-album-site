@@ -1,6 +1,6 @@
 # Session Handoff
 
-Last updated: 2026-11-19 (round38). Update this file as work lands.
+Last updated: 2026-11-19 (round40, continuous run). Update this file as work lands.
 
 ## Code baseline
 
@@ -160,3 +160,16 @@ There is no built-in admin password since the G-4 commit. A new database gets th
 - Docker (`release.yml` job `docker`): the release notes' `docker run` (`release.yml:58-61`) passes neither `JWT_SECRET` (the production image exits without it) nor `ADMIN_INITIAL_PASSWORD`, and mounts no volume for `/app/server/data`. Update the notes, then verify on the chosen instance that the first admin can log in.
 - Host install, new machine (`deploy/setup.sh`): it copies `server/.env.example` to `server/.env` (`setup.sh:59-63`), where `ADMIN_INITIAL_PASSWORD` is commented out, so no admin is created until the operator sets it and restarts pm2. Decide whether `setup.sh` should prompt or stop, then verify the first admin login.
 - Host install, existing machine (`deploy/update.sh`, `deploy.yml`): the existing `admin` row is kept unchanged. If it still has the former default password, change it before the site is reachable (README「首次管理员」, 旧版本创建的数据库) and confirm the old password returns 401.
+
+## Continuous run tracker (started 2026-11-19, round40; rule: AGENTS.md §18)
+
+Order: G-23 record → G-25 rest → G-2 → G-5 → remaining 本版必做 / 已实施待验收 (round36 census, `round36-local-trial-dockerignore/RESULTS.md` §3). Evidence root as above; this run's files go to `round40-continuous/<item>/`.
+
+| # | Item | Status | Commit | Evidence | Next step |
+| --- | --- | --- | --- | --- | --- |
+| 1 | AGENTS.md §18 + this tracker | done | see git log | — | — |
+
+Pending decisions (need the user): see the list at the end of this section.
+
+Pending-decision list:
+- (none yet)

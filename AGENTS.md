@@ -418,3 +418,13 @@ agent task format in `docs/agent/task-template.md`.
 The agent's job is not to be creative by default.
 
 The agent's job is to make the smallest safe change that satisfies the task, prove it with verification, and clearly report what happened.
+
+## 18. Continuous Execution Authorization (2026-11-19)
+
+The user authorized agents to work through all remaining tasks of the current requirements and of the handoff list without waiting for "continue" between items.
+
+* Progress lives in `docs/agent/session-handoff.md`, section "Continuous run tracker": status, commit SHA and evidence path per item, and the exact next step. A new session resumes from there.
+* Local work is in scope: choosing the implementation, editing code, running tests, fixing regressions, one local commit per task. Each item is judged against its original acceptance conditions.
+* A blocked item is recorded with the missing condition; only work that depends on it pauses.
+* Still outside this authorization, collected in the tracker's pending-decision list: push, merge, tag, deploy, AWS, real-data changes, schema changes, new dependencies, and genuine product rulings. Existing constraints stay: trial site `127.0.0.1:3134` and its volumes untouched, kept working-tree items and the protected G-23/G-25/G-28 paragraphs uncommitted and byte-identical.
+* Stop only when every task is accepted, or every task that can still advance independently is done and the rest needs the user.
