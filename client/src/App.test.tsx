@@ -110,6 +110,18 @@ describe('App routing', () => {
     expect(screen.getByTestId('my-gallery-page')).toBeDefined();
   });
 
+  it('/settings redirects to the login page when not logged in (G-7)', () => {
+    window.history.pushState({}, '', '/settings');
+    render(<App />);
+    expect(screen.queryByTestId('settings-page')).toBeNull();
+    expect(screen.getByTestId('login-page')).toBeDefined();
+  });
+  it('/settings renders SettingsPage when logged in (G-7)', () => {
+    setLoggedInRegular();
+    window.history.pushState({}, '', '/settings');
+    render(<App />);
+    expect(screen.getByTestId('settings-page')).toBeDefined();
+  });
   it('renders /admin/users/:userId/trips route with AdminUserTripsPage', () => {
     setLoggedInAdmin();
     window.history.pushState({}, '', '/admin/users/user-1/trips');

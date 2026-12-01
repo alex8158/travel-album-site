@@ -89,7 +89,7 @@ function App() {
             <Route path="/" element={<HomePage />} />
             <Route path="/trips/:id" element={<GalleryPage />} />
             <Route path="/upload" element={<ProtectedRoute><UploadPage /></ProtectedRoute>} />
-            <Route path="/settings" element={<SettingsPage />} />
+            <Route path="/settings" element={<ProtectedRoute><SettingsPage /></ProtectedRoute>} />
             <Route path="/login" element={<LoginPage />} />
             <Route path="/register" element={<RegisterPage />} />
             <Route path="/my" element={<ProtectedRoute><UserSpacePage /></ProtectedRoute>} />
