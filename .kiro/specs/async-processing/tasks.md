@@ -81,69 +81,51 @@
 
 ## Task 6: Write unit tests for jobProgressReporter
 
-- [ ] 6.1 Write property test for Property 1 (step-begin inserts event + updates current_step) in `server/src/services/jobProgressReporter.test.ts`
+- [x] 6.1 Write property test for Property 1 (step-begin inserts event + updates current_step) in `server/src/services/jobProgressReporter.test.ts`
   - **Validates: Requirements 3.1, 3.2, 3.7, 3.8**
-- [ ] 6.2 Write property test for Property 2 (step-complete updates percent correctly)
+- [x] 6.2 Write property test for Property 2 (step-complete updates percent correctly)
   - **Validates: Requirements 3.3**
-- [ ] 6.3 Write property test for Property 3 (item-level progress updates processed/total)
+- [x] 6.3 Write property test for Property 3 (item-level progress updates processed/total)
   - **Validates: Requirements 3.6**
-- [ ] 6.4 Write example tests for markCompleted and markFailed state transitions
+- [x] 6.4 Write example tests for markCompleted and markFailed state transitions
   - **Validates: Requirements 3.4, 3.5**
 
 ## Task 7: Write unit tests for processJobs routes
 
-- [ ] 7.1 Write property test for Property 4 (GET job returns camelCase fields) in `server/src/routes/processJobs.test.ts`
+- [x] 7.1 Write property test for Property 4 (GET job returns camelCase fields) in `server/src/routes/processJobs.test.ts`
   - **Validates: Requirements 4.1, 4.3**
-- [ ] 7.2 Write property test for Property 5 (events ordered by seq ascending)
+- [x] 7.2 Write property test for Property 5 (events ordered by seq ascending)
   - **Validates: Requirements 5.1**
-- [ ] 7.3 Write property test for Property 6 (events filtered by after parameter)
+- [x] 7.3 Write property test for Property 6 (events filtered by after parameter)
   - **Validates: Requirements 5.2, 5.4**
-- [ ] 7.4 Write property test for Property 7 (result JSON round-trip)
+- [x] 7.4 Write property test for Property 7 (result JSON round-trip)
   - **Validates: Requirements 6.1**
-- [ ] 7.5 Write edge case tests: 404 for non-existent job/trip, 409 for already processing, 409 for result before completion
+- [x] 7.5 Write edge case tests: 404 for non-existent job/trip, 409 for already processing, 409 for result before completion
   - **Validates: Requirements 2.2, 2.3, 4.2, 5.3, 6.2, 6.3, 8.2**
-- [ ] 7.6 Write property test for Property 8 (authorization rejects non-owner non-admin)
+- [x] 7.6 Write property test for Property 8 (authorization rejects non-owner non-admin)
   - **Validates: Requirements 10.1, 10.2, 10.3, 10.4**
 
 ## Task 8: Write unit tests for ProcessTrigger component
 
-- [ ] 8.1 Write tests for polling lifecycle in `client/src/components/ProcessTrigger.test.tsx`: POST creates job, polls every 2s, stops on completed/failed
+- [x] 8.1 Write tests for polling lifecycle in `client/src/components/ProcessTrigger.test.tsx`: POST creates job, polls every 2s, stops on completed/failed
   - **Validates: Requirements 7.1, 7.2, 7.4, 7.5**
-- [ ] 8.2 Write tests for retry logic: network error retries with backoff, warning after 3 failures, no false '处理失败'
+- [x] 8.2 Write tests for retry logic: network error retries with backoff, warning after 3 failures, no false '处理失败'
   - **Validates: Requirements 7.7, 7.8, 7.9**
-- [ ] 8.3 Write tests for completion flow: fetches result, calls onProcessed, displays summary
+- [x] 8.3 Write tests for completion flow: fetches result, calls onProcessed, displays summary
   - **Validates: Requirements 7.3, 7.4, 7.6**
 
 ## Task 9: Write integration test for zombie cleanup
 
-- [ ] 9.1 Write test in `server/src/database.test.ts`: insert running/queued jobs, call initTables cleanup logic, verify jobs marked failed with correct error_message and error events inserted
+- [x] 9.1 Write test in `server/src/database.test.ts`: insert running/queued jobs, call initTables cleanup logic, verify jobs marked failed with correct error_message and error events inserted
   - **Validates: Requirements 11.1, 11.2, 11.3**
 
 ## 当前状态
 
-必做任务 **28 / 42** 完成。
+全部任务 **42 / 42** 完成（2026-11-19，提交 `f776321`）。
 
 | 任务组 | 状态 | 说明 |
 | --- | --- | --- |
 | Task 1–5 | ✅ 全部完成 | 数据库表、进度上报服务、任务路由、SSE 改造、前端轮询 |
-| **Task 6–9** | ❌ **14 项全部未完成** | 全部为测试任务 |
+| Task 6–9 | ✅ 全部完成 | `server/src/services/jobProgressReporter.test.ts`（6.1–6.4）、`server/src/routes/processJobs.test.ts`（7.1–7.6）、`client/src/components/ProcessTrigger.test.tsx`（8.1–8.3：原有用例覆盖生命周期、3 次失败告警与完成流程，本次补 2 秒轮询间隔与失败退避）、`server/src/database.test.ts`（9.1） |
 
-**关于完成度口径**：本 spec 的测试任务**没有**标记 `*`（可选），因此它们计入必做任务。其他多数 spec 把属性测试标为可选，所以本 spec 的 28/42 与其他 spec 的"必做 100%"不具可比性 —— 差异来自标记方式，不代表本 spec 实施得更差。
-
-**未完成的测试覆盖范围**：
-
-| 任务 | 覆盖需求 | 内容 |
-| --- | --- | --- |
-| 6.1–6.4 | 需求 3 | jobProgressReporter 的步骤上报、百分比计算、条目级进度、终态转换 |
-| 7.1–7.6 | 需求 2、4、5、6、8、10 | 路由的 camelCase 输出、事件排序与增量拉取、结果往返、错误码、权限校验 |
-| 8.1–8.3 | 需求 7 | 前端轮询生命周期、重试退避、完成流程 |
-| 9.1 | 需求 11 | 服务重启僵尸任务清理 |
-
-其中 **7.6（权限校验测试）** 与 **9.1（重启恢复测试）** 风险相对较高：前者涉及越权访问，后者涉及重启后任务状态是否会阻塞新请求。
-
-## Notes
-
-- 本 spec 的任务采用 `## Task N:` 标题 + `- [x] N.M` 子项的结构，没有可勾选的顶层任务条目
-- 需求引用格式：实现任务用 `_Requirements: X.Y_`，测试任务用 `**Validates: Requirements X.Y**`
-- 需求 8（并发控制）由两处共同保证：数据库层的 UNIQUE 部分索引（任务 1.4）与路由层的单事务检查+插入（任务 3.2）
-- 需求 11（重启恢复）在 `initTables()` 末尾执行（任务 1.5），因此每次 `getDb()` 初始化都会清理僵尸任务
+验证：服务端全量 1684/1684、客户端 299/299（Node 24.22.3，隔离副本）；6 项变异检查均被新测试发现。证据：`travel-album-acceptance/g21/20261102T023422Z/round40-continuous/async/`。

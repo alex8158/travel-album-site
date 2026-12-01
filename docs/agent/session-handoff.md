@@ -175,7 +175,8 @@ Order: G-23 record → G-25 rest → G-2 → G-5 → remaining 本版必做 / �
 | 6 | Real-image integrated check of G-25/G-2/G-5 | pending | — | — | after the remaining code items |
 | 7 | G-12 client reads `error.code`; 429 message | done (local) | `e76cdeb` | `round40-continuous/g12-g7/` | — |
 | 8 | G-7 `/settings` behind ProtectedRoute | done (local) | `4ec9982` | `round40-continuous/g12-g7/` | SettingsPage toggle without token → pending list |
-| 9 | async-processing required tests 6.1–9.1 | in progress | — | — | jobProgressReporter tests first |
+| 9 | async-processing required tests 6.1–9.1 | done (local) | `f776321` | `round40-continuous/async/` | — |
+| 10 | video-upload-pipeline 5.3b doc/code mismatch; smart-curation 11.1/11.2/12.1 【待验证】 | in progress | — | — | check code against the task text |
 
 Pending decisions (need the user): see the list at the end of this section.
 
