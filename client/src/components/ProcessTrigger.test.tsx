@@ -246,6 +246,55 @@ describe('ProcessTrigger', () => {
     expect(screen.queryByRole('button', { name: '开始处理' })).toBeNull();
   });
 
+  // async-processing task 8.1: one immediate poll, then one poll every 2 s while queued/running.
+  it('polls the job every 2 seconds while it is running', async () => {
+    const user = userEvent.setup({ advanceTimers: vi.advanceTimersByTime });
+    mockAuthFetch.mockImplementation((url: string, opts?: RequestInit) => {
+      if (url.includes('/active-job')) return notFoundResponse();
+      if (url.includes('/process-jobs') && opts?.method === 'POST') return jsonResponse({ jobId: 'job-1', status: 'queued' });
+      if (url === '/api/process-jobs/job-1') return jsonResponse({ id: 'job-1', status: 'running', percent: 10, processed: 0, total: 0 });
+      return notFoundResponse();
+    });
+    render(<ProcessTrigger tripId="trip-1" />);
+    await act(async () => { await vi.advanceTimersByTimeAsync(10); });
+    await user.click(screen.getByRole('button', { name: '开始处理' }));
+    await act(async () => { await vi.advanceTimersByTimeAsync(100); });
+    const polls = () => mockAuthFetch.mock.calls.filter(([u]) => u === '/api/process-jobs/job-1').length;
+    expect(polls()).toBe(1);
+    await act(async () => { await vi.advanceTimersByTimeAsync(1800); });
+    expect(polls()).toBe(1);
+    await act(async () => { await vi.advanceTimersByTimeAsync(300); });
+    expect(polls()).toBe(2);
+    await act(async () => { await vi.advanceTimersByTimeAsync(4000); });
+    expect(polls()).toBe(4);
+  });
+
+  // async-processing task 8.2: after one network failure the next poll waits 2 s (backoff), then polling resumes.
+  it('backs off 2 seconds after a network failure, then recovers without an error', async () => {
+    const user = userEvent.setup({ advanceTimers: vi.advanceTimersByTime });
+    let n = 0;
+    mockAuthFetch.mockImplementation((url: string, opts?: RequestInit) => {
+      if (url.includes('/active-job')) return notFoundResponse();
+      if (url.includes('/process-jobs') && opts?.method === 'POST') return jsonResponse({ jobId: 'job-1', status: 'queued' });
+      if (url === '/api/process-jobs/job-1') {
+        n += 1;
+        return n === 1 ? Promise.reject(new Error('Network error')) : jsonResponse({ id: 'job-1', status: 'running', percent: 20, processed: 0, total: 0 });
+      }
+      return notFoundResponse();
+    });
+    render(<ProcessTrigger tripId="trip-1" />);
+    await act(async () => { await vi.advanceTimersByTimeAsync(10); });
+    await user.click(screen.getByRole('button', { name: '开始处理' }));
+    await act(async () => { await vi.advanceTimersByTimeAsync(100); });
+    expect(n).toBe(1);
+    await act(async () => { await vi.advanceTimersByTimeAsync(1700); });
+    expect(n).toBe(1);
+    await act(async () => { await vi.advanceTimersByTimeAsync(400); });
+    expect(n).toBe(2);
+    expect(screen.queryByText('连接异常')).toBeNull();
+    expect(screen.queryByText('处理失败')).toBeNull();
+  });
+
   it('shows 连接异常 warning after 3 consecutive poll failures', async () => {
     const user = userEvent.setup({ advanceTimers: vi.advanceTimersByTime });
 

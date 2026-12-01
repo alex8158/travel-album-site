@@ -308,3 +308,39 @@ describe('V2 Schema Foundation - New Tables', () => {
     });
   });
 });
+
+// async-processing task 9.1: jobs left queued/running by a previous server instance are failed at start-up.
+describe('zombie processing job cleanup on start (async-processing 需求 11)', () => {
+  afterEach(() => closeDb());
+
+  it('marks running and queued jobs failed with 服务重启，任务中断 and appends an error event after the last seq', () => {
+    const db = getDb();
+    const now = new Date().toISOString();
+    const trips = ['zombie-trip-a', 'zombie-trip-b', 'zombie-trip-c'];
+    for (const t of trips) db.prepare(`INSERT INTO trips (id, title, created_at, updated_at) VALUES (?, 't', ?, ?)`).run(t, now, now);
+    db.prepare(`INSERT INTO processing_jobs (id, trip_id, status, created_at) VALUES ('zj-running', 'zombie-trip-a', 'running', ?)`).run(now);
+    db.prepare(`INSERT INTO processing_jobs (id, trip_id, status, created_at) VALUES ('zj-queued', 'zombie-trip-b', 'queued', ?)`).run(now);
+    db.prepare(`INSERT INTO processing_jobs (id, trip_id, status, created_at, finished_at) VALUES ('zj-done', 'zombie-trip-c', 'completed', ?, ?)`).run(now, now);
+    db.prepare(`INSERT INTO processing_job_events (job_id, seq, level, step, message, created_at) VALUES ('zj-running', 1, 'info', 'classify', '开始分类', ?)`).run(now);
+    db.prepare(`INSERT INTO processing_job_events (job_id, seq, level, step, message, created_at) VALUES ('zj-running', 2, 'info', 'classify', '分类完成', ?)`).run(now);
+    closeDb();
+
+    const after = getDb(); // a new start: initTables runs the clean-up
+    const row = (id: string) => after.prepare('SELECT status, error_message, finished_at FROM processing_jobs WHERE id = ?').get(id) as { status: string; error_message: string | null; finished_at: string | null };
+    for (const id of ['zj-running', 'zj-queued']) {
+      expect(row(id)).toMatchObject({ status: 'failed', error_message: '服务重启，任务中断' });
+      expect(row(id).finished_at).not.toBeNull();
+    }
+    expect(row('zj-done')).toMatchObject({ status: 'completed', error_message: null });
+    const ev = (id: string) => after.prepare('SELECT seq, level, message FROM processing_job_events WHERE job_id = ? ORDER BY seq').all(id);
+    expect(ev('zj-running')).toEqual([
+      { seq: 1, level: 'info', message: '开始分类' }, { seq: 2, level: 'info', message: '分类完成' },
+      { seq: 3, level: 'error', message: '服务重启，任务中断' }]);
+    expect(ev('zj-queued')).toEqual([{ seq: 1, level: 'error', message: '服务重启，任务中断' }]);
+    expect(ev('zj-done')).toEqual([]);
+
+    after.prepare(`DELETE FROM processing_job_events WHERE job_id LIKE 'zj-%'`).run();
+    after.prepare(`DELETE FROM processing_jobs WHERE id LIKE 'zj-%'`).run();
+    for (const t of trips) after.prepare('DELETE FROM trips WHERE id = ?').run(t);
+  });
+});

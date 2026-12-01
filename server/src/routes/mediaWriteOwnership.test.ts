@@ -170,7 +170,11 @@ describe('G-27 media processing write routes: owner/admin, active media only', (
   let download: MockInstance<(relativePath: string) => Promise<string>>;
   beforeEach(() => {
     const db = getDb();
-    for (const t of ['processing_job_events', 'processing_jobs', 'compile_jobs', 'video_segments', 'merged_video_sources',
+    // Every table that references media_items or trips is cleared first: other files leave rows behind
+    // (e.g. highlight_results after highlights.test.ts), and the order of files can change (known-issues 12i).
+    for (const t of ['highlight_results', 'similar_group_members', 'similar_groups', 'media_versions', 'media_analysis',
+      'duplicate_group_items', 'ai_invocations', 'slideshow_jobs', 'highlight_jobs',
+      'processing_job_events', 'processing_jobs', 'compile_jobs', 'video_segments', 'merged_video_sources',
       'media_tags', 'upload_sessions', 'media_items', 'duplicate_groups', 'trips']) {
       db.exec(`DELETE FROM ${t}`);
     }
