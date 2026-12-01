@@ -1,6 +1,7 @@
 import { Router, Request, Response } from 'express';
 import { getDb } from '../database';
 import type { DuplicateGroup } from '../types';
+import { ownerDuplicateGroupGate } from '../helpers/ownerMediaRecords';
 
 const router = Router();
 
@@ -28,7 +29,8 @@ function rowToGroup(row: DuplicateGroupRow): DuplicateGroup {
 }
 
 // GET /api/duplicate-groups/:id/images — Get all images in a duplicate group
-router.get('/:id/images', (req: Request, res: Response) => {
+// Owner/admin of the group's trip only (G-25); decided before any read.
+router.get('/:id/images', ...ownerDuplicateGroupGate, (req: Request, res: Response) => {
   const db = getDb();
   const group = db.prepare('SELECT * FROM duplicate_groups WHERE id = ?').get(req.params.id) as DuplicateGroupRow | undefined;
   if (!group) {
@@ -49,7 +51,8 @@ router.get('/:id/images', (req: Request, res: Response) => {
 });
 
 // PUT /api/duplicate-groups/:id/default — Change default display image
-router.put('/:id/default', (req: Request, res: Response) => {
+// Owner/admin of the group's trip only (G-25); decided before validation and any write.
+router.put('/:id/default', ...ownerDuplicateGroupGate, (req: Request, res: Response) => {
   const { imageId } = req.body;
 
   if (!imageId || typeof imageId !== 'string') {

@@ -4,6 +4,7 @@ import request from 'supertest';
 import { listenLocal } from '../../test-support/localServer';
 import { v4 as uuidv4 } from 'uuid';
 import { getDb, closeDb } from '../database';
+import { signToken } from '../services/authService';
 import duplicateGroupsRouter from './duplicateGroups';
 
 const app = express();
@@ -38,9 +39,20 @@ function seedGroup(db: ReturnType<typeof getDb>) {
   return { tripId, groupId, imageId1, imageId2 };
 }
 
+// G-25: the routes are owner/admin of the group's trip only. These trips have no owner, so the tests act as an
+// admin (a real active account, as the auth middleware requires).
+let adminToken: string;
+function createAdmin(db: ReturnType<typeof getDb>): string {
+  const id = uuidv4(); const now = new Date().toISOString();
+  db.prepare(`INSERT INTO users (id, username, password_hash, role, status, created_at, updated_at) VALUES (?, ?, 'h', 'admin', 'active', ?, ?)`)
+    .run(id, `dg_admin_${id.slice(0, 8)}`, now, now);
+  return signToken({ userId: id, role: 'admin' });
+}
+
 describe('PUT /api/duplicate-groups/:id/default', () => {
   beforeEach(() => {
     const db = getDb();
+    adminToken = createAdmin(db);
     db.exec('DELETE FROM video_segments');
     db.exec('DELETE FROM upload_sessions');
     db.exec('DELETE FROM media_tags');
@@ -59,7 +71,7 @@ describe('PUT /api/duplicate-groups/:id/default', () => {
     const { groupId, imageId2 } = seedGroup(db);
 
     const res = await request(await listenLocal(app))
-      .put(`/api/duplicate-groups/${groupId}/default`)
+      .put(`/api/duplicate-groups/${groupId}/default`).set('Authorization', `Bearer ${adminToken}`)
       .send({ imageId: imageId2 });
 
     expect(res.status).toBe(200);
@@ -69,7 +81,7 @@ describe('PUT /api/duplicate-groups/:id/default', () => {
 
   it('should return 404 for non-existent group', async () => {
     const res = await request(await listenLocal(app))
-      .put('/api/duplicate-groups/non-existent-id/default')
+      .put('/api/duplicate-groups/non-existent-id/default').set('Authorization', `Bearer ${adminToken}`)
       .send({ imageId: 'some-image-id' });
 
     expect(res.status).toBe(404);
@@ -89,7 +101,7 @@ describe('PUT /api/duplicate-groups/:id/default', () => {
     ).run(outsideImageId, tripId, '/fake/other.jpg', 'image', 'image/jpeg', 'other.jpg', 500, now);
 
     const res = await request(await listenLocal(app))
-      .put(`/api/duplicate-groups/${groupId}/default`)
+      .put(`/api/duplicate-groups/${groupId}/default`).set('Authorization', `Bearer ${adminToken}`)
       .send({ imageId: outsideImageId });
 
     expect(res.status).toBe(400);
@@ -101,7 +113,7 @@ describe('PUT /api/duplicate-groups/:id/default', () => {
     const { groupId } = seedGroup(db);
 
     const res = await request(await listenLocal(app))
-      .put(`/api/duplicate-groups/${groupId}/default`)
+      .put(`/api/duplicate-groups/${groupId}/default`).set('Authorization', `Bearer ${adminToken}`)
       .send({});
 
     expect(res.status).toBe(400);

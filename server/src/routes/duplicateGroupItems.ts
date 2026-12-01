@@ -1,8 +1,12 @@
 import { Router, Request, Response } from 'express';
 import { v4 as uuidv4 } from 'uuid';
 import { getDb } from '../database';
+import { ownerDuplicateGroupItemsGate, type OwnedDuplicateGroup } from '../helpers/ownerMediaRecords';
 
 const router = Router({ mergeParams: true });
+
+// Owner/admin of the group's trip only, decided before anything else (G-25).
+router.use(...ownerDuplicateGroupItemsGate);
 
 interface DuplicateGroupItemRow {
   id: string;
@@ -27,6 +31,12 @@ router.post('/', (req: Request, res: Response) => {
   }
 
   const db = getDb();
+  // The member must be a media item of the group's own trip (G-25).
+  const group = res.locals.duplicateGroup as OwnedDuplicateGroup;
+  const media = db.prepare('SELECT trip_id FROM media_items WHERE id = ?').get(media_id) as { trip_id: string } | undefined;
+  if (!media || media.trip_id !== group.trip_id) {
+    return res.status(404).json({ error: { code: 'NOT_FOUND', message: '媒体不存在或不属于该重复组所在的旅行' } });
+  }
   const id = uuidv4();
   const now = new Date().toISOString();
 
@@ -71,11 +81,12 @@ router.get('/', (req: Request, res: Response) => {
 
 // PUT /api/duplicate-groups/:groupId/items/:itemId — Update recommendation info
 router.put('/:itemId', (req: Request, res: Response) => {
-  const { itemId } = req.params;
+  const { groupId, itemId } = req.params;
   const { similarity_score, quality_score, recommendation, reason } = req.body;
   const db = getDb();
 
-  const existing = db.prepare('SELECT * FROM duplicate_group_items WHERE id = ?').get(itemId) as DuplicateGroupItemRow | undefined;
+  // The member record must belong to the URL group (G-25).
+  const existing = db.prepare('SELECT * FROM duplicate_group_items WHERE id = ? AND group_id = ?').get(itemId, groupId) as DuplicateGroupItemRow | undefined;
   if (!existing) {
     return res.status(404).json({
       error: { code: 'NOT_FOUND', message: '组成员记录不存在' },
@@ -83,13 +94,14 @@ router.put('/:itemId', (req: Request, res: Response) => {
   }
 
   db.prepare(
-    `UPDATE duplicate_group_items SET similarity_score = ?, quality_score = ?, recommendation = ?, reason = ? WHERE id = ?`
+    `UPDATE duplicate_group_items SET similarity_score = ?, quality_score = ?, recommendation = ?, reason = ? WHERE id = ? AND group_id = ?`
   ).run(
     similarity_score ?? existing.similarity_score,
     quality_score ?? existing.quality_score,
     recommendation ?? existing.recommendation,
     reason ?? existing.reason,
     itemId,
+    groupId,
   );
 
   const row = db.prepare('SELECT * FROM duplicate_group_items WHERE id = ?').get(itemId) as DuplicateGroupItemRow;
@@ -98,17 +110,18 @@ router.put('/:itemId', (req: Request, res: Response) => {
 
 // DELETE /api/duplicate-groups/:groupId/items/:itemId — Delete a member
 router.delete('/:itemId', (req: Request, res: Response) => {
-  const { itemId } = req.params;
+  const { groupId, itemId } = req.params;
   const db = getDb();
 
-  const existing = db.prepare('SELECT * FROM duplicate_group_items WHERE id = ?').get(itemId) as DuplicateGroupItemRow | undefined;
+  // The member record must belong to the URL group (G-25).
+  const existing = db.prepare('SELECT * FROM duplicate_group_items WHERE id = ? AND group_id = ?').get(itemId, groupId) as DuplicateGroupItemRow | undefined;
   if (!existing) {
     return res.status(404).json({
       error: { code: 'NOT_FOUND', message: '组成员记录不存在' },
     });
   }
 
-  db.prepare('DELETE FROM duplicate_group_items WHERE id = ?').run(itemId);
+  db.prepare('DELETE FROM duplicate_group_items WHERE id = ? AND group_id = ?').run(itemId, groupId);
   return res.status(204).send();
 });
 
