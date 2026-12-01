@@ -1,5 +1,6 @@
 import { Request, Response, NextFunction } from 'express';
 import { verifyToken } from '../services/authService';
+import { getDb } from '../database';
 
 declare global {
   namespace Express {
@@ -12,18 +13,26 @@ declare global {
 /**
  * Parse JWT from Authorization header and set req.user.
  * Does NOT reject if no token — public routes use this middleware.
+ *
+ * G-2: a valid signature is not enough. The account is read on every request: a token whose account no longer
+ * exists or is not `active` (disabled, rejected, pending) is treated exactly like no token, and the role comes
+ * from the account row, so disabling, demoting or promoting takes effect on the next request.
  */
 export function authMiddleware(req: Request, _res: Response, next: NextFunction): void {
   const authHeader = req.headers.authorization;
   if (!authHeader?.startsWith('Bearer ')) {
     return next();
   }
+  let payload: ReturnType<typeof verifyToken>;
   try {
-    const token = authHeader.slice(7);
-    const payload = verifyToken(token);
-    req.user = payload;
+    payload = verifyToken(authHeader.slice(7));
   } catch {
-    // Invalid token, continue as unauthenticated
+    return next(); // Invalid token, continue as unauthenticated
+  }
+  const account = getDb().prepare('SELECT role, status FROM users WHERE id = ?').get(payload.userId) as
+    { role: string; status: string } | undefined;
+  if (account && account.status === 'active') {
+    req.user = { userId: payload.userId, role: account.role === 'admin' ? 'admin' : 'regular' };
   }
   next();
 }

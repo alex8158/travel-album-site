@@ -254,6 +254,17 @@ describe('Auth Routes', () => {
       expect(loginRes.body.error.code).toBe('ACCOUNT_DISABLED');
     });
 
+    it('the token used before deactivation no longer works (G-2)', async () => {
+      const user = seedUser({ username: 'deact2', password: 'pass123456', status: 'active' });
+      const token = signToken({ userId: user.id, role: 'regular' });
+      expect((await request(await listenLocal(app)).delete('/api/auth/account').set('Authorization', `Bearer ${token}`)).status).toBe(200);
+      const again = await request(await listenLocal(app))
+        .put('/api/auth/password').set('Authorization', `Bearer ${token}`)
+        .send({ oldPassword: 'pass123456', newPassword: 'other123456' });
+      expect(again.status).toBe(401);
+      expect(again.body.error.code).toBe('TOKEN_INVALID');
+    });
+
     it('should return 401 without auth token', async () => {
       const res = await request(await listenLocal(app))
         .delete('/api/auth/account');
