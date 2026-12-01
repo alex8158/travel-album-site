@@ -171,7 +171,9 @@ Order: G-23 record → G-25 rest → G-2 → G-5 → remaining 本版必做 / �
 | 2 | G-23 record (priority table; entry is protected) | done | `ad11a98` | `round39-g25-media-records/RESULTS.md` §4 | — |
 | 3 | G-25 rest: duplicate-group routes | done (local; production re-test with deploy) | `189babd` | `round40-continuous/g25-dup/` | — |
 | 4 | G-2 token stops working when the account is disabled/pending/gone; role from account | done (local) | `4098d70` | `round40-continuous/g2/` | per-token revocation (logout, password change) → G-3, needs schema approval |
-| 5 | G-5 login rate limit | in progress | — | — | in-memory limiter in the login route |
+| 5 | G-5 login throttling (429 + Retry-After) | done (local; re-test behind the real proxy) | `1f2bcb4` | `round40-continuous/g5/` | — |
+| 6 | Real-image integrated check of G-25/G-2/G-5 | pending | — | — | after the remaining code items |
+| 7 | G-12 client reads error codes from the right path | in progress | — | — | AuthContext |
 
 Pending decisions (need the user): see the list at the end of this section.
 

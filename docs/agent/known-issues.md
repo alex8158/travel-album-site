@@ -471,6 +471,10 @@ Registered 2026-11-18 (round33). **Fixed in `3f0dfed` (2026-11-19, round34)**; t
   * better-sqlite3 11.10.0 was compiled from source in the image (build log: no prebuilt for Node 24 musl, then `gyp info ok`).
 * (Round33 note, now applied in `3f0dfed`.) The image is still not a proven deployment path: it was never deployed.
 
+## 12i. Whole-table `DELETE FROM users` in a test can fail on rows another file left behind
+
+Registered 2026-11-19 (round40, G-5). `services/ai/degradationStrategy.test.ts` cleans `ai_usage_records` only before each test, so rows stay after its last test. A file that later runs `DELETE FROM users` fails with `FOREIGN KEY constraint failed` (seen in `routes/auth.test.ts` when a new test file changed the file order). `auth.test.ts` now clears the user-referencing tables first. Other files with `DELETE FROM users` can hit the same thing when the order changes; fix them the same way when it happens.
+
 ## 13. What Agents Should Update Here
 
 Agents should update this file when they discover:
