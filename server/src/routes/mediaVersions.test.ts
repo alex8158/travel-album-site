@@ -4,6 +4,7 @@ import request from 'supertest';
 import { listenLocal } from '../../test-support/localServer';
 import { v4 as uuidv4 } from 'uuid';
 import { getDb, closeDb } from '../database';
+import { signToken } from '../services/authService';
 import mediaVersionsRouter from './mediaVersions';
 
 const app = express();
@@ -47,6 +48,7 @@ describe('Media Versions API', () => {
   let userId: string;
   let tripId: string;
   let mediaId: string;
+  let ownerToken: string;
 
   beforeEach(() => {
     const db = getDb();
@@ -66,6 +68,7 @@ describe('Media Versions API', () => {
     db.exec('DELETE FROM users');
 
     userId = createTestUser();
+    ownerToken = signToken({ userId, role: 'regular' }); // trip owner (G-25: routes are owner/admin only)
     tripId = createTrip(userId);
     mediaId = createMedia(tripId, userId);
   });
@@ -77,7 +80,7 @@ describe('Media Versions API', () => {
   describe('POST /api/media/:mediaId/versions', () => {
     it('should create a version record and return 201', async () => {
       const res = await request(await listenLocal(app))
-        .post(`/api/media/${mediaId}/versions`)
+        .post(`/api/media/${mediaId}/versions`).set('Authorization', `Bearer ${ownerToken}`)
         .send({
           version_type: 'thumbnail',
           file_path: 'uploads/thumbnails/test.webp',
@@ -107,7 +110,7 @@ describe('Media Versions API', () => {
 
       for (const vtype of validTypes) {
         const res = await request(await listenLocal(app))
-          .post(`/api/media/${mediaId}/versions`)
+          .post(`/api/media/${mediaId}/versions`).set('Authorization', `Bearer ${ownerToken}`)
           .send({
             version_type: vtype,
             file_path: `uploads/${vtype}/test.webp`,
@@ -120,7 +123,7 @@ describe('Media Versions API', () => {
 
     it('should return 400 for invalid version_type', async () => {
       const res = await request(await listenLocal(app))
-        .post(`/api/media/${mediaId}/versions`)
+        .post(`/api/media/${mediaId}/versions`).set('Authorization', `Bearer ${ownerToken}`)
         .send({
           version_type: 'invalid_type',
           file_path: 'uploads/test.webp',
@@ -134,7 +137,7 @@ describe('Media Versions API', () => {
 
     it('should return 400 when version_type is missing', async () => {
       const res = await request(await listenLocal(app))
-        .post(`/api/media/${mediaId}/versions`)
+        .post(`/api/media/${mediaId}/versions`).set('Authorization', `Bearer ${ownerToken}`)
         .send({
           file_path: 'uploads/test.webp',
         });
@@ -145,7 +148,7 @@ describe('Media Versions API', () => {
 
     it('should return 400 when file_path is missing', async () => {
       const res = await request(await listenLocal(app))
-        .post(`/api/media/${mediaId}/versions`)
+        .post(`/api/media/${mediaId}/versions`).set('Authorization', `Bearer ${ownerToken}`)
         .send({
           version_type: 'thumbnail',
         });
@@ -156,7 +159,7 @@ describe('Media Versions API', () => {
 
     it('should default status to ready when not provided', async () => {
       const res = await request(await listenLocal(app))
-        .post(`/api/media/${mediaId}/versions`)
+        .post(`/api/media/${mediaId}/versions`).set('Authorization', `Bearer ${ownerToken}`)
         .send({
           version_type: 'original',
           file_path: 'uploads/originals/test.jpg',
@@ -168,7 +171,7 @@ describe('Media Versions API', () => {
 
     it('should allow custom status value', async () => {
       const res = await request(await listenLocal(app))
-        .post(`/api/media/${mediaId}/versions`)
+        .post(`/api/media/${mediaId}/versions`).set('Authorization', `Bearer ${ownerToken}`)
         .send({
           version_type: 'enhanced',
           file_path: 'uploads/enhanced/test.webp',
@@ -184,20 +187,20 @@ describe('Media Versions API', () => {
     it('should return all versions for a media item', async () => {
       // Create two versions
       await request(await listenLocal(app))
-        .post(`/api/media/${mediaId}/versions`)
+        .post(`/api/media/${mediaId}/versions`).set('Authorization', `Bearer ${ownerToken}`)
         .send({ version_type: 'thumbnail', file_path: 'uploads/thumb.webp' });
       await request(await listenLocal(app))
-        .post(`/api/media/${mediaId}/versions`)
+        .post(`/api/media/${mediaId}/versions`).set('Authorization', `Bearer ${ownerToken}`)
         .send({ version_type: 'preview', file_path: 'uploads/preview.webp' });
 
-      const res = await request(await listenLocal(app)).get(`/api/media/${mediaId}/versions`);
+      const res = await request(await listenLocal(app)).get(`/api/media/${mediaId}/versions`).set('Authorization', `Bearer ${ownerToken}`);
 
       expect(res.status).toBe(200);
       expect(res.body).toHaveLength(2);
     });
 
     it('should return empty array when no versions exist', async () => {
-      const res = await request(await listenLocal(app)).get(`/api/media/${mediaId}/versions`);
+      const res = await request(await listenLocal(app)).get(`/api/media/${mediaId}/versions`).set('Authorization', `Bearer ${ownerToken}`);
 
       expect(res.status).toBe(200);
       expect(res.body).toEqual([]);
@@ -207,13 +210,13 @@ describe('Media Versions API', () => {
       const otherMediaId = createMedia(tripId, userId);
 
       await request(await listenLocal(app))
-        .post(`/api/media/${mediaId}/versions`)
+        .post(`/api/media/${mediaId}/versions`).set('Authorization', `Bearer ${ownerToken}`)
         .send({ version_type: 'thumbnail', file_path: 'uploads/thumb1.webp' });
       await request(await listenLocal(app))
-        .post(`/api/media/${otherMediaId}/versions`)
+        .post(`/api/media/${otherMediaId}/versions`).set('Authorization', `Bearer ${ownerToken}`)
         .send({ version_type: 'thumbnail', file_path: 'uploads/thumb2.webp' });
 
-      const res = await request(await listenLocal(app)).get(`/api/media/${mediaId}/versions`);
+      const res = await request(await listenLocal(app)).get(`/api/media/${mediaId}/versions`).set('Authorization', `Bearer ${ownerToken}`);
 
       expect(res.status).toBe(200);
       expect(res.body).toHaveLength(1);
@@ -224,12 +227,12 @@ describe('Media Versions API', () => {
   describe('GET /api/media/:mediaId/versions/:versionId', () => {
     it('should return a single version record', async () => {
       const createRes = await request(await listenLocal(app))
-        .post(`/api/media/${mediaId}/versions`)
+        .post(`/api/media/${mediaId}/versions`).set('Authorization', `Bearer ${ownerToken}`)
         .send({ version_type: 'thumbnail', file_path: 'uploads/thumb.webp', file_size: 5000 });
 
       const versionId = createRes.body.id;
 
-      const res = await request(await listenLocal(app)).get(`/api/media/${mediaId}/versions/${versionId}`);
+      const res = await request(await listenLocal(app)).get(`/api/media/${mediaId}/versions/${versionId}`).set('Authorization', `Bearer ${ownerToken}`);
 
       expect(res.status).toBe(200);
       expect(res.body.id).toBe(versionId);
@@ -238,7 +241,7 @@ describe('Media Versions API', () => {
     });
 
     it('should return 404 for non-existent version', async () => {
-      const res = await request(await listenLocal(app)).get(`/api/media/${mediaId}/versions/non-existent-id`);
+      const res = await request(await listenLocal(app)).get(`/api/media/${mediaId}/versions/non-existent-id`).set('Authorization', `Bearer ${ownerToken}`);
 
       expect(res.status).toBe(404);
       expect(res.body.error.code).toBe('NOT_FOUND');
@@ -248,21 +251,21 @@ describe('Media Versions API', () => {
   describe('DELETE /api/media/:mediaId/versions/:versionId', () => {
     it('should delete a version record and return 204', async () => {
       const createRes = await request(await listenLocal(app))
-        .post(`/api/media/${mediaId}/versions`)
+        .post(`/api/media/${mediaId}/versions`).set('Authorization', `Bearer ${ownerToken}`)
         .send({ version_type: 'thumbnail', file_path: 'uploads/thumb.webp' });
 
       const versionId = createRes.body.id;
 
-      const res = await request(await listenLocal(app)).delete(`/api/media/${mediaId}/versions/${versionId}`);
+      const res = await request(await listenLocal(app)).delete(`/api/media/${mediaId}/versions/${versionId}`).set('Authorization', `Bearer ${ownerToken}`);
       expect(res.status).toBe(204);
 
       // Verify it's gone
-      const getRes = await request(await listenLocal(app)).get(`/api/media/${mediaId}/versions/${versionId}`);
+      const getRes = await request(await listenLocal(app)).get(`/api/media/${mediaId}/versions/${versionId}`).set('Authorization', `Bearer ${ownerToken}`);
       expect(getRes.status).toBe(404);
     });
 
     it('should return 404 when deleting non-existent version', async () => {
-      const res = await request(await listenLocal(app)).delete(`/api/media/${mediaId}/versions/non-existent-id`);
+      const res = await request(await listenLocal(app)).delete(`/api/media/${mediaId}/versions/non-existent-id`).set('Authorization', `Bearer ${ownerToken}`);
       expect(res.status).toBe(404);
       expect(res.body.error.code).toBe('NOT_FOUND');
     });

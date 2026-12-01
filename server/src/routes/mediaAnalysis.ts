@@ -1,8 +1,12 @@
 import { Router, Request, Response } from 'express';
 import { v4 as uuidv4 } from 'uuid';
 import { getDb } from '../database';
+import { ownerMediaRecordGate } from '../helpers/ownerMediaRecords';
 
 const router = Router({ mergeParams: true });
+
+// Owner/admin only, decided on the URL media before anything else (G-25).
+router.use(...ownerMediaRecordGate);
 
 interface MediaAnalysisRow {
   id: string;
@@ -107,10 +111,11 @@ router.get('/', (req: Request, res: Response) => {
 
 // PUT /api/media/:mediaId/analysis/:analysisId — Update an analysis record
 router.put('/:analysisId', (req: Request, res: Response) => {
-  const { analysisId } = req.params;
+  const { mediaId, analysisId } = req.params;
   const db = getDb();
 
-  const existing = db.prepare('SELECT * FROM media_analysis WHERE id = ?').get(analysisId) as MediaAnalysisRow | undefined;
+  // The record must belong to the URL media the gate authorized (G-25).
+  const existing = db.prepare('SELECT * FROM media_analysis WHERE id = ? AND media_id = ?').get(analysisId, mediaId) as MediaAnalysisRow | undefined;
   if (!existing) {
     return res.status(404).json({
       error: { code: 'NOT_FOUND', message: '分析记录不存在' },
@@ -152,7 +157,7 @@ router.put('/:analysisId', (req: Request, res: Response) => {
       recommendation = ?,
       reason = ?,
       analysis_version = ?
-     WHERE id = ?`
+     WHERE id = ? AND media_id = ?`
   ).run(
     blur_score ?? existing.blur_score,
     sharpness_score ?? existing.sharpness_score,
@@ -170,6 +175,7 @@ router.put('/:analysisId', (req: Request, res: Response) => {
     reason ?? existing.reason,
     analysis_version ?? existing.analysis_version,
     analysisId,
+    mediaId,
   );
 
   const updated = db.prepare('SELECT * FROM media_analysis WHERE id = ?').get(analysisId) as MediaAnalysisRow;

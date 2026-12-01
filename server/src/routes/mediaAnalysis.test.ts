@@ -4,6 +4,7 @@ import request from 'supertest';
 import { listenLocal } from '../../test-support/localServer';
 import { v4 as uuidv4 } from 'uuid';
 import { getDb, closeDb } from '../database';
+import { signToken } from '../services/authService';
 import mediaAnalysisRouter from './mediaAnalysis';
 
 const app = express();
@@ -47,6 +48,7 @@ describe('Media Analysis API', () => {
   let userId: string;
   let tripId: string;
   let mediaId: string;
+  let ownerToken: string;
 
   beforeEach(() => {
     const db = getDb();
@@ -66,6 +68,7 @@ describe('Media Analysis API', () => {
     db.exec('DELETE FROM users');
 
     userId = createTestUser();
+    ownerToken = signToken({ userId, role: 'regular' }); // trip owner (G-25: routes are owner/admin only)
     tripId = createTrip(userId);
     mediaId = createMedia(tripId, userId);
   });
@@ -77,7 +80,7 @@ describe('Media Analysis API', () => {
   describe('POST /api/media/:mediaId/analysis', () => {
     it('should create an analysis record and return 201', async () => {
       const res = await request(await listenLocal(app))
-        .post(`/api/media/${mediaId}/analysis`)
+        .post(`/api/media/${mediaId}/analysis`).set('Authorization', `Bearer ${ownerToken}`)
         .send({
           blur_score: 0.85,
           sharpness_score: 0.9,
@@ -119,7 +122,7 @@ describe('Media Analysis API', () => {
 
     it('should create a record with minimal data (all optional fields null)', async () => {
       const res = await request(await listenLocal(app))
-        .post(`/api/media/${mediaId}/analysis`)
+        .post(`/api/media/${mediaId}/analysis`).set('Authorization', `Bearer ${ownerToken}`)
         .send({});
 
       expect(res.status).toBe(201);
@@ -136,7 +139,7 @@ describe('Media Analysis API', () => {
     it('should return the latest analysis record', async () => {
       // Create two analysis records with a small delay
       await request(await listenLocal(app))
-        .post(`/api/media/${mediaId}/analysis`)
+        .post(`/api/media/${mediaId}/analysis`).set('Authorization', `Bearer ${ownerToken}`)
         .send({ quality_score: 0.5, analysis_version: 'v1.0' });
 
       // Insert a second record directly with a later timestamp
@@ -148,7 +151,7 @@ describe('Media Analysis API', () => {
          VALUES (?, ?, ?, 0, 0, 0, 0, 0, ?, ?)`
       ).run(id2, mediaId, 0.9, 'v2.0', laterTime);
 
-      const res = await request(await listenLocal(app)).get(`/api/media/${mediaId}/analysis`);
+      const res = await request(await listenLocal(app)).get(`/api/media/${mediaId}/analysis`).set('Authorization', `Bearer ${ownerToken}`);
 
       expect(res.status).toBe(200);
       expect(res.body.quality_score).toBe(0.9);
@@ -156,7 +159,7 @@ describe('Media Analysis API', () => {
     });
 
     it('should return 404 when no analysis exists', async () => {
-      const res = await request(await listenLocal(app)).get(`/api/media/${mediaId}/analysis`);
+      const res = await request(await listenLocal(app)).get(`/api/media/${mediaId}/analysis`).set('Authorization', `Bearer ${ownerToken}`);
 
       expect(res.status).toBe(404);
       expect(res.body.error.code).toBe('NOT_FOUND');
@@ -188,7 +191,7 @@ describe('Media Analysis API', () => {
          VALUES (?, ?, ?, 0, 0, 0, 0, 0, ?, ?)`
       ).run(id3, mediaId, 0.9, 'v3.0', t3);
 
-      const res = await request(await listenLocal(app)).get(`/api/media/${mediaId}/analysis?history=true`);
+      const res = await request(await listenLocal(app)).get(`/api/media/${mediaId}/analysis?history=true`).set('Authorization', `Bearer ${ownerToken}`);
 
       expect(res.status).toBe(200);
       expect(res.body).toHaveLength(3);
@@ -199,7 +202,7 @@ describe('Media Analysis API', () => {
     });
 
     it('should return empty array when no analysis exists with history=true', async () => {
-      const res = await request(await listenLocal(app)).get(`/api/media/${mediaId}/analysis?history=true`);
+      const res = await request(await listenLocal(app)).get(`/api/media/${mediaId}/analysis?history=true`).set('Authorization', `Bearer ${ownerToken}`);
 
       expect(res.status).toBe(200);
       expect(res.body).toEqual([]);
@@ -209,7 +212,7 @@ describe('Media Analysis API', () => {
   describe('PUT /api/media/:mediaId/analysis/:analysisId', () => {
     it('should update an analysis record and return updated data', async () => {
       const createRes = await request(await listenLocal(app))
-        .post(`/api/media/${mediaId}/analysis`)
+        .post(`/api/media/${mediaId}/analysis`).set('Authorization', `Bearer ${ownerToken}`)
         .send({
           quality_score: 0.5,
           recommendation: 'review',
@@ -220,7 +223,7 @@ describe('Media Analysis API', () => {
       const analysisId = createRes.body.id;
 
       const res = await request(await listenLocal(app))
-        .put(`/api/media/${mediaId}/analysis/${analysisId}`)
+        .put(`/api/media/${mediaId}/analysis/${analysisId}`).set('Authorization', `Bearer ${ownerToken}`)
         .send({
           quality_score: 0.9,
           recommendation: 'keep',
@@ -238,7 +241,7 @@ describe('Media Analysis API', () => {
 
     it('should return 404 for non-existent analysisId', async () => {
       const res = await request(await listenLocal(app))
-        .put(`/api/media/${mediaId}/analysis/non-existent-id`)
+        .put(`/api/media/${mediaId}/analysis/non-existent-id`).set('Authorization', `Bearer ${ownerToken}`)
         .send({ quality_score: 0.9 });
 
       expect(res.status).toBe(404);

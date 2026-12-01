@@ -1,8 +1,12 @@
 import { Router, Request, Response } from 'express';
 import { v4 as uuidv4 } from 'uuid';
 import { getDb } from '../database';
+import { ownerMediaRecordGate } from '../helpers/ownerMediaRecords';
 
 const router = Router({ mergeParams: true });
+
+// Owner/admin only, decided on the URL media before anything else (G-25).
+router.use(...ownerMediaRecordGate);
 
 const VALID_VERSION_TYPES = [
   'original',
@@ -100,10 +104,11 @@ router.get('/', (req: Request, res: Response) => {
 
 // GET /api/media/:mediaId/versions/:versionId — Get a single version
 router.get('/:versionId', (req: Request, res: Response) => {
-  const { versionId } = req.params;
+  const { mediaId, versionId } = req.params;
   const db = getDb();
 
-  const row = db.prepare('SELECT * FROM media_versions WHERE id = ?').get(versionId) as MediaVersionRow | undefined;
+  // The record must belong to the URL media the gate authorized (G-25).
+  const row = db.prepare('SELECT * FROM media_versions WHERE id = ? AND media_id = ?').get(versionId, mediaId) as MediaVersionRow | undefined;
   if (!row) {
     return res.status(404).json({
       error: { code: 'NOT_FOUND', message: '版本记录不存在' },
@@ -115,17 +120,18 @@ router.get('/:versionId', (req: Request, res: Response) => {
 
 // DELETE /api/media/:mediaId/versions/:versionId — Delete a version record
 router.delete('/:versionId', (req: Request, res: Response) => {
-  const { versionId } = req.params;
+  const { mediaId, versionId } = req.params;
   const db = getDb();
 
-  const row = db.prepare('SELECT * FROM media_versions WHERE id = ?').get(versionId) as MediaVersionRow | undefined;
+  // The record must belong to the URL media the gate authorized (G-25).
+  const row = db.prepare('SELECT * FROM media_versions WHERE id = ? AND media_id = ?').get(versionId, mediaId) as MediaVersionRow | undefined;
   if (!row) {
     return res.status(404).json({
       error: { code: 'NOT_FOUND', message: '版本记录不存在' },
     });
   }
 
-  db.prepare('DELETE FROM media_versions WHERE id = ?').run(versionId);
+  db.prepare('DELETE FROM media_versions WHERE id = ? AND media_id = ?').run(versionId, mediaId);
   return res.status(204).send();
 });
 
