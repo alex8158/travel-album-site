@@ -156,7 +156,15 @@ tripScopedRouter.post('/:id/process-jobs', authMiddleware, requireAuth, (req: Re
   setImmediate(() => {
     console.log(`[processJobs] Starting pipeline for job ${jobId}, trip ${tripId}`);
     const reporter = new JobProgressReporter(jobId);
-    reporter.markRunning();
+    try {
+      reporter.markRunning();
+    } catch (err) {
+      // known-issues 12e: a throw here would be an uncaught exception in setImmediate (process exit).
+      const message = err instanceof Error ? err.message : String(err);
+      console.error(`[processJobs] job ${jobId} could not start: ${message}`);
+      try { reporter.markFailed(message); } catch { /* the database itself is failing; nothing else to record */ }
+      return;
+    }
 
     runTripProcessingPipeline(tripId, {
       onProgress: reporter.toPipelineCallback(),

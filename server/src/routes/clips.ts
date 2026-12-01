@@ -113,9 +113,10 @@ router.post(
 
     // Run smart editing in background
     const reporter = new JobProgressReporter(jobId);
-    reporter.markRunning();
 
     try {
+      // Inside try (known-issues 12e): after the 202 a throw here would be an unhandled rejection.
+      reporter.markRunning();
       // Resolve video path
       const storageProvider = getStorageProvider();
       const videoPath = await storageProvider.downloadToTemp(media.file_path);
@@ -206,9 +207,10 @@ router.post(
 
     // Run merge in background
     const reporter = new JobProgressReporter(jobId);
-    reporter.markRunning();
 
     try {
+      // Inside try (known-issues 12e): after the 202 a throw here would be an unhandled rejection.
+      reporter.markRunning();
       const storageProvider = getStorageProvider();
       const videoPath = await storageProvider.downloadToTemp(media.file_path);
 
@@ -359,9 +361,10 @@ router.post(
     res.status(202).json({ jobId, mediaId, status: 'queued' });
 
     const reporter = new JobProgressReporter(jobId);
-    reporter.markRunning();
 
     try {
+      // Inside try (known-issues 12e): after the 202 a throw here would be an unhandled rejection.
+      reporter.markRunning();
       const storageProvider = getStorageProvider();
       const videoPath = await storageProvider.downloadToTemp(media.file_path);
 
