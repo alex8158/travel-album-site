@@ -178,7 +178,8 @@ Order: G-23 record → G-25 rest → G-2 → G-5 → remaining 本版必做 / �
 | 9 | async-processing required tests 6.1–9.1 | done (local) | `f776321` | `round40-continuous/async/` | — |
 | 10 | video-upload-pipeline 5.3b (route existed; test added) | done (local) | `87090ea` | `round40-continuous/s53b/` | — |
 | 11 | smart-curation 11.1/11.2/11.3/12.1 verified with tests | done (local) | `d65045e` | `round40-continuous/sc/` | 13.1/13.2 need the requirement-12 decision → pending list |
-| 12 | Real-image integrated check (G-25, G-2, G-5, G-7, G-12) | in progress | — | — | build image from HEAD, isolated volume |
+| 12 | Real-image integrated check (G-4, G-25, G-2, G-5, G-7, G-12) + browser owner flow | done | image from `70dbf6f` | `round40-continuous/e2e/` | — |
+| 13 | known-issues 12e markRunning outside try | done (local) | `06424f7` | `round40-continuous/k12e/` | — |
 
 Pending decisions (need the user): see the list at the end of this section.
 

@@ -380,7 +380,9 @@ The first error is explicit. Later tests may then fail in a cascade: the connect
 
 ## 12e. `markRunning()` after the 202 is outside `try` in `clips.ts`
 
-Registered 2026-11-05. Not fixed. Code inference; not reproduced.
+Registered 2026-11-05. **Fixed in `06424f7` (2026-11-19):** the call is inside the `try` on the three `clips.ts` routes and guarded in the `processJobs.ts` background start; `routes/markRunningFailure.test.ts` forces the throw. `routes/process.ts:171` (SSE route) still calls it outside a `try`; there a throw reaches Express's error handler synchronously, not an unhandled rejection. The text below is the original registration.
+
+Original status: not fixed. Code inference; not reproduced.
 
 ### Verified facts
 
