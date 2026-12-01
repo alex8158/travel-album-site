@@ -180,10 +180,19 @@ Order: G-23 record → G-25 rest → G-2 → G-5 → remaining 本版必做 / �
 | 11 | smart-curation 11.1/11.2/11.3/12.1 verified with tests | done (local) | `d65045e` | `round40-continuous/sc/` | 13.1/13.2 need the requirement-12 decision → pending list |
 | 12 | Real-image integrated check (G-4, G-25, G-2, G-5, G-7, G-12) + browser owner flow | done | image from `70dbf6f` | `round40-continuous/e2e/` | — |
 | 13 | known-issues 12e markRunning outside try | done (local) | `06424f7` | `round40-continuous/k12e/` | — |
+| 14 | Run stopped: every item that can advance without the user is done | stopped 2026-11-19 | `64aa22c` (HEAD) | `round40-continuous/RESULTS.md` | the pending list below |
 
 Pending decisions (need the user): see the list at the end of this section.
 
-Pending-decision list:
+Pending-decision list (each needs the user; nothing else is waiting on local work):
+- CI for the round40 commits (`7a13274..HEAD`): push `v2-smart-media` HEAD as a fast-forward to `acceptance/node24-4693af0-20261117` (needs push approval). Local checks only so far.
+- Production (H-1): first launch or update; target; then G-21/G-22/G-24/G-25/G-27/G-26 production checks, G-4 instance credential, G-5 behind the real proxy, H-2 rollback check, H-3 host Node / `setup.sh` / `release.yml` notes.
+- H-4 old signed thumbnail URL after expiry: needs an AWS run.
+- G-28 ClipEditor merge result cannot be downloaded: product rule needed (should a merge publish, i.e. update `compiled_path`, or get its own download).
+- G-30 `aiEditing.ts` job conflict returns 500, other routes 409: unify to 409 (G-29 helper) or keep.
+- G-18 anonymous trip responses include `userId`; H-5 public gallery JSON includes the original's `filePath`: which fields the public share surface may expose.
+- G-20 remainder (merged-video provenance, orphan cleanup): ruled deferrable; needs a schema change when taken up.
+- Optional `*` spec tasks (≈170), known-issues 12b/12c/12d/12f, G-1/G-8/G-9/G-10/G-11/G-13–G-17, H-6, H-7: deferrable per the round36 grouping; say if any should be done for this release.
 - SettingsPage (`client/src/pages/SettingsPage.tsx`, a kept working-tree file) calls `PUT /api/trips/:id/visibility` with plain `axios` and no token; the server requires login, so the page's visibility toggle most likely fails for owners too (code inference). The file may not be edited under the kept-items rule: allow editing it (switch to `authFetch`), or keep it as is.
 - smart-curation 需求 12 (tasks 13.1/13.2): `runAIFinalDedup` is no longer called; `sceneDedup` replaced it. Choose: (1) keep 需求 12 marked as superseded with the code kept for rollback, (2) rewrite 需求 12 to describe sceneDedup, (3) retire 需求 12 and leave cross-photo dedup to `photo-curation-fix`.
 - G-3 server-side logout / per-token revocation: needs a schema change (token version or revocation table). Approve the schema change, or accept G-3 as not blocking (your round39 ruling) and leave it.
