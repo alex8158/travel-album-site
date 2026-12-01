@@ -412,6 +412,7 @@ JWT 有效期 7 天，没有刷新机制、黑名单或版本号。账户被 `di
 
 **G-7 `/settings` 前端路由未受保护**
 `App.tsx` 中 `/settings` 没有包在 ProtectedRoute 里，未登录也能进入 SettingsPage。
+**2026-11-19 状态更新：已修复、本地已验证（`4ec9982`）。** 未登录访问 `/settings` 跳转到 `/login`。另记：SettingsPage 用不带令牌的 `axios` 调用 `PUT /api/trips/:id/visibility`，该接口要求登录，因此页面上的可见性开关对所有者也会失败（代码推断，未实测）；`SettingsPage.tsx` 属于保留的工作区改动，未修改，见交接待决清单。
 
 **G-8 无管理操作审计日志**
 审批、拒绝、提权、重置密码、禁用账户都没有留痕记录。
@@ -754,6 +755,7 @@ tier slideshow 视频由 `highlightTierSelector.triggerTierSlideshow()` 自动�
 
 **G-12 前端读错误码的路径与后端不一致**
 后端返回 `{ error: { code, message } }`，而 LoginPage / RegisterPage / AuthContext 读的是 `body.code` 与 `body.message`。结果是 `ACCOUNT_PENDING`、`USERNAME_TAKEN` 等分支基本不会命中，用户只看到兜底的通用错误文案。这是**实际影响用户体验**的缺陷。
+**2026-11-19 状态更新：已修复、本地已验证（`e76cdeb`）。** AuthContext 改读 `error.code`（保留旧格式回退），登录页与注册页显示对应提示；新增 429 `TOO_MANY_ATTEMPTS` 提示。
 
 **G-13 可见性词表分裂**
 `trips.visibility` 取 `public | unlisted`，`media_items.visibility` 取 `public | private`，两套词表语义不同且都没有数据库 CHECK 约束。`GET /api/trips` 按旅行可见性过滤，`GET /api/trips/:id/gallery` 只按素材可见性过滤，两处口径不一致。
@@ -784,8 +786,8 @@ tier slideshow 视频由 `highlightTierSelector.triggerTierSlideshow()` 自动�
 | P1 | G-23 | trip 列表泄露 private 封面的 media id（2026-11-19 上线裁定：有条件不阻塞，条件随 G-25 验收确认）。2026-11-19 核对：公开列表仍返回私有封面 id（按约定未改）；匿名与其他用户用该 id 取缩略图、原图、原片、`/uploads` 路径、版本记录和分析记录全部被拒（404/401），记录内容不外泄、不被改动；公开封面正常显示，所有者相册正常。证据：`round39-g25-media-records/RESULTS.md` §4。记录位置说明：G-23/G-25 条目本身是受保护段落，状态记在本表 |
 | P1 | G-29 | 同一 trip 已有进行中任务时，`/clips`、`/merge`、`/re-edit` 的任务插入抛出未捕获异常，导致整个服务进程退出。2026-11-04：当前构建已复现并修复，返回 409。2026-11-10：**已验收**（CI run 42746181669 @ `687903c`，见 G-29 条目） |
 | P1 | G-20 | 2026-10-09 已实现、未验收：剩余项是 CI 上真实 ffmpeg 测试与浏览器实测。merged 视频的继承缺陷（同条附注）仍未处理。2026-10-28：tier slideshow 部分已关闭、已验收（CI run 38045557514 @ `c17be30` + 浏览器实测，见 `acceptance/c2-browser-acceptance.md`）；merged 视频继承缺陷、孤儿文件清理与性能遗留项仍开放 |
-| P0 | G-12 | 纯前端修复，无安全风险，直接改善错误提示 |
-| P0 | G-7 | 未保护的前端路由，改动面小（原与 G-6 同列，G-6 已于 2026-09-02 裁定为非缺陷，见上） |
+| P0 | G-12 | 纯前端修复，无安全风险，直接改善错误提示。2026-11-19：已修复（`e76cdeb`） |
+| P0 | G-7 | 未保护的前端路由，改动面小（原与 G-6 同列，G-6 已于 2026-09-02 裁定为非缺陷，见上）。2026-11-19：已修复（`4ec9982`） |
 | P1 | G-4 | 凭证进版本库，建议改为环境变量注入 + 首登强制改密。2026-11-19：环境变量注入已实施、本地已验证（`00ba90c`）；首登强制改密未做 |
 | P1 | G-2、G-3 | 需要引入令牌版本或短期令牌 + 刷新，属于会话机制变更。2026-11-19：G-2 的 Status 部分已实施（`4098d70`，上线阻塞项已解除）；按令牌作废（登出、改密后作废）仍未做，归 G-3，需 schema 变更批准 |
 | P1 | G-5 | 登录节流。2026-11-19：已实施、本地已验证（`1f2bcb4`），上线阻塞项已解除；部署后在真实代理后复测 |
