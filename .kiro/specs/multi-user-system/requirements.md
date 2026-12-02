@@ -742,6 +742,7 @@ tier slideshow 视频由 `highlightTierSelector.triggerTierSlideshow()` 自动�
 裁定前需要回答：公开画廊/分享 UI 是否需要 owner identity；其他匿名端点是否已暴露 `userId`；是否存在正式的 response schema 可依；移除该字段是否破坏 `client/src/pages/LoginPage.tsx`（它读 `tripData.userId` 判断是否改跳 `/my/trips/:id`，实现需求 11 AC 11）或其他消费者。
 
 在有正式 authority 之前不改代码。
+**2026-11-19 状态更新：已裁定并修复、本地已验证（`0a209e0`）。** 用户裁定：按公开页与仅凭链接页面的实际显示需求返回字段，移除内部 `userId` 与原始 `filePath`。非所有者、非管理员请求 `GET /api/trips/:id`、`/gallery`、`/tier-photos`、`/highlight-photos` 时不再含 `userId` 与任何存储路径；所有者与管理员不变（LoginPage 仍可凭 `userId` 判断是否跳转）。封面 id 按 G-23 裁定保留。证据：`travel-album-acceptance/g21/20261102T023422Z/round41-continuous/g18/`。
 
 ## 一致性与实现质量
 
