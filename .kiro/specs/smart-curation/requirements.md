@@ -194,6 +194,28 @@ These two thresholds are defined in `server/src/services/smartCuration/similarit
 14. THE Pipeline SHALL execute Phase 3 as a separate `aiFinalDedup` stage immediately after `aiReview` and before `analyze`, with its own progress callbacks and stage-level error isolation.
 15. THE batch size SHALL default to 12 photos per VLM call and be configurable via the `SMART_CURATION_DEDUP_BATCH_SIZE` environment variable, accepting integers in the range [2, 12].
 
+#### Status (2026-11-19, user ruling: keep and annotate)
+
+The criteria above are kept as written. The implementation they describe, `runAIFinalDedup` (`aiFinalDedup.ts`), is no longer called by the pipeline; it stays in the code for rollback (`runTripProcessingPipeline.ts`, `void runAIFinalDedup`). Cross-photo dedup now runs as the `sceneDedup` stage (`sceneDedup.ts`, glossary Scene_Dedup / Boundary_Merging in `photo-curation-fix`). Evidence: `server/src/services/smartCuration/__tests__/sceneDedup.test.ts` (`b586ec6`).
+
+| AC | sceneDedup | Evidence / difference |
+| --- | --- | --- |
+| 1 | covered | active photos ordered by `created_at`, split into batches (test AC 1). Batches are adaptive (target 15, max 20, merged across a boundary when neighbours are similar), not fixed-size |
+| 2 | covered | one VLM call per batch (test AC 1) |
+| 3 | covered | only `scene_redundant` / `near_duplicate_worse`; another reason → unparseable (test AC 3) |
+| 4, 5 | covered | redundant ones trashed with `scene_redundant`, the rest kept (test AC 1) |
+| 6 | differs | the prompt asks to be decisive about clear redundancy ("ANTI-LENIENCY GUARD"), not "when in doubt, keep" |
+| 7 | covered | underwater colour-cast instruction kept (test AC 7) |
+| 8 | covered | fewer than 2 photos → no VLM call (test AC 8) |
+| 9 | covered | failed batch keeps all, `vlmCallsFailed` (test AC 9) |
+| 10 | differs | skipped when no VLM provider is available (`isVLMAvailable()`), not only on `DASHSCOPE_API_KEY` (test AC 10) |
+| 11 | covered | soft delete, `file_path` unchanged (test AC 1) |
+| 12 | differs | own debug report named `scene-dedup-{tripId}-{ts}.json`, not `ai-final-dedup-…` (test AC 1) |
+| 13 | covered | batches in waves of 3 (`SCENE_DEDUP_CONCURRENCY`; code reading) |
+| 14 | differs | runs as stage `sceneDedup` (not `aiFinalDedup`), after `aiReview` and before `analyze` (`runTripProcessingPipeline.ts`) |
+| 15 | differs | `SMART_CURATION_SCENE_DEDUP_BATCH_SIZE` (default 15, range 2–50) and `…_MAX_BATCH` (default 20), not `SMART_CURATION_DEDUP_BATCH_SIZE` (12, 2–12) |
+| Limitation | reduced | neighbours similar across the target size stay in one batch (test, boundary merging); without embeddings a perceptual-hash fallback is tried |
+
 #### Acknowledged Limitation
 
 Photos in different batches are never compared against each other in Phase 3. Two near-duplicates that happen to fall on either side of a batch boundary will both survive. This is an explicit cost-vs-coverage trade-off: full pairwise comparison would scale O(N²) in VLM calls. Batching by `created_at` order captures the dominant case (temporally adjacent burst shots).

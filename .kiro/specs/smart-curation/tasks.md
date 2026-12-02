@@ -185,7 +185,7 @@ Replace the existing `aiScreening` pipeline stage with a two-phase Smart Curatio
     - NEAR > EXACT 时输出告警且不中断启动
     - _Requirements: 11.1, 11.2, 11.3, 11.4, 11.5, 11.6_
 
-- [ ] 13. 【待验证】需求 12 — Phase 3 AI Cross-Photo Dedup（**已被 sceneDedup 取代**）
+- [x] 13. 需求 12 — Phase 3 AI Cross-Photo Dedup（**已被 sceneDedup 取代**；2026-11-19 用户裁定：保留并注明）
   > **⚠️ 需求与实现已分叉，勾选前必须先决策**
   >
   > 需求 12 描述的 `runAIFinalDedup`（`aiFinalDedup.ts`）**已不再被流水线调用**。
@@ -203,7 +203,8 @@ Replace the existing `aiScreening` pipeline stage with a two-phase Smart Curatio
   >
   > 在做出决策前，本任务不应勾选。
 
-  - [ ] 13.1 【待验证】`runAIFinalDedup` 实现现状（已停用）
+  - [x] 13.1 `runAIFinalDedup` 实现现状（已停用）
+    > 2026-11-19：现状如下所列，已核对；该函数保留作回滚，不再接入流水线。
     - `aiFinalDedup.ts` 已实现：按 `created_at` 升序分批、批次默认 12（`SMART_CURATION_DEDUP_BATCH_SIZE`，有效范围 2–12）
     - trash 原因限定 `scene_redundant`；批次不足 2 张时跳过 VLM 调用
     - 批失败保守保留全部并递增 `vlmCallsFailed`；无 API key 整阶段跳过
@@ -211,7 +212,8 @@ Replace the existing `aiScreening` pipeline stage with a two-phase Smart Curatio
     - **但该函数未被流水线调用**，故需求 12.14（作为独立 `aiFinalDedup` 阶段接入）当前不成立
     - _Requirements: 12.1, 12.2, 12.3, 12.4, 12.5, 12.6, 12.7, 12.8, 12.9, 12.10, 12.11, 12.12, 12.13, 12.15_
 
-  - [ ] 13.2 【待验证】决定需求 12 的归属并同步文档
+  - [x] 13.2 决定需求 12 的归属并同步文档
+    > 2026-11-19：选项 1（保留并注明）。`requirements.md` 需求 12 新增「Status」表，逐条写明 sceneDedup 覆盖与差异，证据 `__tests__/sceneDedup.test.ts`（`b586ec6`）。
     - 按上方三个选项之一处理需求 12
     - 若选项 2 或 3，需同步更新 `photo-curation-fix` 中 Scene_Dedup 的规格归属
     - _Requirements: 12.14_
