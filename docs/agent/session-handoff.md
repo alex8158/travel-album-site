@@ -161,6 +161,13 @@ There is no built-in admin password since the G-4 commit. A new database gets th
 - Host install, new machine (`deploy/setup.sh`): it copies `server/.env.example` to `server/.env` (`setup.sh:59-63`), where `ADMIN_INITIAL_PASSWORD` is commented out, so no admin is created until the operator sets it and restarts pm2. Decide whether `setup.sh` should prompt or stop, then verify the first admin login.
 - Host install, existing machine (`deploy/update.sh`, `deploy.yml`): the existing `admin` row is kept unchanged. If it still has the former default password, change it before the site is reachable (README「首次管理员」, 旧版本创建的数据库) and confirm the old password returns 401.
 
+## G-23 / G-25 acceptance record (the requirement entries are protected kept paragraphs; status lives here and in the priority table, ad11a98)
+
+- G-25 version/analysis routes: 2026-11-19, `d015244`, evidence `round39-g25-media-records/` (RESULTS §1-3: owner/admin only, anonymous 401, others 404, record must belong to the URL media, denials change nothing; 1648/1648, 6 mutations).
+- G-25 duplicate-group routes: 2026-11-19, `189babd`, evidence `round40-continuous/g25-dup/` (1656/1656, 7 mutations); real image `round40-continuous/e2e/logs/api-summary.txt`.
+- G-23 condition (ruled: conditionally not blocking, confirmed with G-25): 2026-11-19, evidence `round39-g25-media-records/RESULTS.md` §4 (real image + Chrome: private cover id in the public list yields 404/401 on thumbnail, original, raw, /uploads, versions, analysis; public cover shown; owner albums fine). Private cover that is also a duplicate-group member: `5c327c3`, `round41-continuous/g23-g25/` (`privateCoverGroup.test.ts`: anonymous/other get 404/401 on file, record and group routes, the public gallery omits the private photos and the group id; public cover 200 image; owner 200). Cover-id return behaviour unchanged as ruled.
+- Protected-paragraph baseline unchanged: `round22-docs-s3-prod-plan/reserved-proof/` (3 × IDENTICAL, reserved hash `28cf47d6…`).
+
 ## Continuous run tracker (started 2026-11-19, round40; rule: AGENTS.md §18)
 
 Order: G-23 record → G-25 rest → G-2 → G-5 → remaining 本版必做 / 已实施待验收 (round36 census, `round36-local-trial-dockerignore/RESULTS.md` §3). Evidence root as above; this run's files go to `round40-continuous/<item>/`.
