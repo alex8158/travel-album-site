@@ -1,5 +1,5 @@
 import { useState, useEffect } from 'react';
-import axios from 'axios';
+import { authFetch } from '../contexts/AuthContext';
 
 interface TripItem {
   id: string;
@@ -19,9 +19,13 @@ export default function SettingsPage() {
     let cancelled = false;
     async function fetchTrips() {
       try {
-        const res = await axios.get<TripItem[]>('/api/trips');
+        // The owner's own trips, public and unlisted (the public list /api/trips omits unlisted ones),
+        // with the login token (the visibility route requires it).
+        const res = await authFetch('/api/my/trips');
+        if (!res.ok) throw new Error(`HTTP ${res.status}`);
+        const data = (await res.json()) as { trips: TripItem[] };
         if (!cancelled) {
-          setTrips(res.data);
+          setTrips(data.trips);
         }
       } catch {
         if (!cancelled) {
@@ -49,7 +53,12 @@ export default function SettingsPage() {
     );
 
     try {
-      await axios.put(`/api/trips/${tripId}/visibility`, { visibility: newVisibility });
+      const res = await authFetch(`/api/trips/${tripId}/visibility`, {
+        method: 'PUT',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ visibility: newVisibility }),
+      });
+      if (!res.ok) throw new Error(`HTTP ${res.status}`);
     } catch {
       // Rollback on failure
       setTrips((prev) =>
