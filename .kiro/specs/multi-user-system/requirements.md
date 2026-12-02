@@ -732,6 +732,7 @@ tier slideshow 视频由 `highlightTierSelector.triggerTierSlideshow()` 自动�
 逐一核对代码后，三处都在各自处理函数的 `try` 块内，catch 返回 500 `INTERNAL_ERROR`。所以按代码推断，同 trip 冲突时会返回 500，**不会**让进程退出。上一轮报告里「第 269 行附近没看到 `try`，可能导致进程退出」的推断不成立，在此更正。
 
 尚未实测的问题：冲突时返回 500 而不是 409，与 `processJobs.ts` 和 G-29 修复后的契约不一致。是否统一需另行决定。
+**2026-11-19 状态更新：已裁定并修复、本地已验证（`5ca2161`）。** 用户裁定统一为 409。三条路由改用 `createTripJobOrConflict`：同 trip 已有活动任务时返回 409 `ALREADY_PROCESSING` 并带 `existingJobId`，不新建任务、不启动 AI 调用；其余错误语义不变。证据：`travel-album-acceptance/g21/20261102T023422Z/round41-continuous/g30/`。
 
 **G-18 匿名 trip 响应包含 `userId`（待审计，TBD）**
 `rowToTrip()` 返回 8 个字段：`id`、`title`、`description`、`coverImageId`、`visibility`、`userId`、`createdAt`、`updatedAt`。其中 `userId`（所有者账户 id）在 `GET /api/trips` 的 `TripSummary` 契约中**不存在**，却经由 `GET /api/trips/:id` 与 `GET /api/trips/:id/gallery` 暴露给匿名调用者。
@@ -784,6 +785,7 @@ tier slideshow 视频由 `highlightTierSelector.triggerTierSlideshow()` 自动�
 | P0 | G-27 | `clips.ts` / `compile.ts` 其余路由不校验所有权。2026-11-03：四条写操作已按需求 7 AC 8 实施、**未验收**；2026-11-05：`GET /segments`、`GET /compile/status` 已按同一规则实施，**未验收**。2026-11-11 第 19 轮：当前代码上的所有者编辑流程浏览器回归 23/25，O7-T1/T2 因 G-26 阻塞；2026-11-12 第 20 轮：G-26 最小修复（`fc37c4e`）后 25/25，本地浏览器验收通过；2026-11-12 第 21 轮：修复后最终 SHA `3aa8581` 的 CI run 43151750642 全部 success；2026-11-14 第 23 轮：隔离 S3 下所有者编辑流程未通过（服务端 S3 传输过慢导致超时，根因未定）；2026-11-15 第 27 轮：us-east-1 近端隔离 S3 下 `3aa8581` 与 `58a08cd` 均 25/25；第 28 轮按原始要求逐项核对后，S3 部分记为通过。剩余：线上 |
 | P0 | G-25 | 媒体元数据接口无鉴权（2026-11-19 上线裁定：阻塞）。2026-11-19：`mediaVersions.ts`、`mediaAnalysis.ts` 已改为所有者/管理员专用（`d015244`，匿名 401、其他用户 404，记录须属于 URL 中的媒体，被拒请求不改动数据）；`duplicateGroups.ts`、`duplicateGroupItems.ts` 同样改为该旅行的所有者/管理员专用（`189babd`，成员记录须属于 URL 中的重复组，新成员须是该旅行的媒体）。条目所列全部路由已修复、本地已验证（服务端 1656/1656，变异检查 13 项均被发现）；线上部署后复测仍待做。证据：`round39-g25-media-records/`、`round40-continuous/g25-dup/` |
 | P1 | G-23 | trip 列表泄露 private 封面的 media id（2026-11-19 上线裁定：有条件不阻塞，条件随 G-25 验收确认）。2026-11-19 核对：公开列表仍返回私有封面 id（按约定未改）；匿名与其他用户用该 id 取缩略图、原图、原片、`/uploads` 路径、版本记录和分析记录全部被拒（404/401），记录内容不外泄、不被改动；公开封面正常显示，所有者相册正常。证据：`round39-g25-media-records/RESULTS.md` §4。记录位置说明：G-23/G-25 条目本身是受保护段落，状态记在本表 |
+| P1 | G-28 | ClipEditor 合并结果无法下载（条目为受保护段落，状态记在此处）。2026-11-19 用户裁定：所有者与有权限的管理员可下载合并成片，沿用下载鉴权；合并沿用原可见性，发布仍由用户显式操作。已实施、本地已验证（`9a38d5b`）：合并写入独立的 `{trip}/merged/{id}_clipmerge_{jobId}.mp4`，不改 `compiled_path`、缩略图指针与可见性（此前与重新剪辑共用 `{id}_merged.mp4`，重新剪辑后再合并会直接替换访客看到的版本）；新增 `GET /api/media/:mediaId/merge/:jobId/download`（所有者/管理员，其他人 404，匿名 401）。证据：`round41-continuous/g28/` |
 | P1 | G-29 | 同一 trip 已有进行中任务时，`/clips`、`/merge`、`/re-edit` 的任务插入抛出未捕获异常，导致整个服务进程退出。2026-11-04：当前构建已复现并修复，返回 409。2026-11-10：**已验收**（CI run 42746181669 @ `687903c`，见 G-29 条目） |
 | P1 | G-20 | 2026-10-09 已实现、未验收：剩余项是 CI 上真实 ffmpeg 测试与浏览器实测。merged 视频的继承缺陷（同条附注）仍未处理。2026-10-28：tier slideshow 部分已关闭、已验收（CI run 38045557514 @ `c17be30` + 浏览器实测，见 `acceptance/c2-browser-acceptance.md`）；merged 视频继承缺陷、孤儿文件清理与性能遗留项仍开放 |
 | P0 | G-12 | 纯前端修复，无安全风险，直接改善错误提示。2026-11-19：已修复（`e76cdeb`） |
