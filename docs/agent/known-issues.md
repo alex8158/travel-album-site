@@ -473,9 +473,14 @@ Registered 2026-11-18 (round33). **Fixed in `3f0dfed` (2026-11-19, round34)**; t
   * better-sqlite3 11.10.0 was compiled from source in the image (build log: no prebuilt for Node 24 musl, then `gyp info ok`).
 * (Round33 note, now applied in `3f0dfed`.) The image is still not a proven deployment path: it was never deployed.
 
-## 12i. Whole-table `DELETE FROM users` in a test can fail on rows another file left behind
+## 12i. Test files polluted each other through the shared database and environment; fixed in `fef351f`
 
-Registered 2026-11-19 (round40, G-5). `services/ai/degradationStrategy.test.ts` cleans `ai_usage_records` only before each test, so rows stay after its last test. A file that later runs `DELETE FROM users` fails with `FOREIGN KEY constraint failed` (seen in `routes/auth.test.ts` when a new test file changed the file order). `auth.test.ts` now clears the user-referencing tables first. Other files with `DELETE FROM users` can hit the same thing when the order changes; fix them the same way when it happens.
+Registered 2026-11-19 (round40). **Fixed 2026-11-19 in `fef351f`.**
+
+* Cause 1, database: all server test files run one after another in one fork and shared the per-run SQLite file. Files that clean only in `beforeEach` leave rows after their last test (`highlights.test.ts` → `highlight_results`, `services/ai/degradationStrategy.test.ts` → `ai_usage_records`), and a later file's whole-table `DELETE FROM trips/media_items/users` then failed on a foreign key (seen in `routes/auth.test.ts` and `routes/mediaWriteOwnership.test.ts`; victim-side clean-ups were added in `1f2bcb4` and `f776321`).
+* Cause 2, environment: `storage/localProvider.test.ts` restored an unset `LOCAL_STORAGE_PATH` with `process.env.X = saved`, which stores the string "undefined"; later files then stored and served files under `./undefined` (404s in `compiledDownload`, `mediaServing*`, `media`, `thumbnailGenerator`, `process` tests). `concurrencyController.test.ts` and `costTracker.test.ts` had the same pattern.
+* Fix: `server/test-support/perFileDatabase.ts` (vitest `setupFiles`) gives every test file a fresh database file and resets `process.env` to the run's baseline; the three restores delete unset variables.
+* Evidence: `round41-continuous/k12i/`: full suite with `--sequence.shuffle.files`, seeds 11/22/33 on the previous HEAD fail (79, 52, 40 tests); seeds 11/22/33/44/55 after the fix 1699/1699 each; default order 1699/1699.
 
 ## 13. What Agents Should Update Here
 
