@@ -1184,10 +1184,10 @@ describe('My Space Routes — tier photo management', () => {
 
       expect(res.status).toBe(200);
       expect(res.body.photos).toHaveLength(1);
-      // design.md §Components 5: { photos: TierPhotoItem[] }
+      // design.md §Components 5: { photos: TierPhotoItem[] }; anonymous requests carry no stored path
+      // (H-5 ruling 2026-11-19), owner/admin responses still include filePath.
       expect(res.body.photos[0]).toEqual({
         id: photo.id,
-        filePath: `${photo.id}/file.jpg`,
         thumbnailUrl: `/api/media/${photo.id}/thumbnail`,
         originalUrl: `/api/media/${photo.id}/original`,
         category: 'landscape',

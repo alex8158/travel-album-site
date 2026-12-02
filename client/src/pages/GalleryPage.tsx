@@ -26,7 +26,8 @@ export interface GalleryTrip {
 export interface GalleryImageItem {
   id: string;
   tripId: string;
-  filePath: string;
+  /** Owner/admin responses only; the public gallery omits stored paths (G-18 / H-5). */
+  filePath?: string;
   thumbnailPath?: string;
   mediaType: 'image' | 'video' | 'unknown';
   mimeType: string;
@@ -59,7 +60,8 @@ export interface GalleryImage {
 export interface GalleryVideo {
   id: string;
   tripId: string;
-  filePath: string;
+  /** Owner/admin responses only; the public gallery omits stored paths (G-18 / H-5). */
+  filePath?: string;
   mediaType: 'video';
   mimeType: string;
   originalFilename: string;
@@ -81,7 +83,8 @@ export interface GalleryData {
 export interface TrashedItem {
   id: string;
   tripId: string;
-  filePath: string;
+  /** Owner/admin responses only; the public gallery omits stored paths (G-18 / H-5). */
+  filePath?: string;
   mediaType: 'image' | 'video' | 'unknown';
   mimeType: string;
   originalFilename: string;

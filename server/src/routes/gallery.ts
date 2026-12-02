@@ -1,5 +1,6 @@
 import { Router, Request, Response } from 'express';
 import { getDb } from '../database';
+import { publicTrip, publicMediaItem } from '../helpers/publicProjection';
 import type { MediaItem, DuplicateGroup, GalleryData, GalleryImage } from '../types';
 import { TripRow, rowToTrip } from '../helpers/tripRow';
 import { MediaItemRow, rowToMediaItem } from '../helpers/mediaItemRow';
@@ -139,6 +140,14 @@ router.get('/:id/gallery', authMiddleware, (req: Request, res: Response) => {
     thumbnailUrl: `/api/media/${row.id}/thumbnail`,
   }));
 
+  if (!isOwnerOrAdmin) {
+    // G-18 / H-5: public share surface fields only (helpers/publicProjection.ts).
+    return res.json({
+      trip: publicTrip(trip),
+      images: images.map(({ item, isDefault, thumbnailUrl, originalUrl }) => ({ item: publicMediaItem(item), isDefault, thumbnailUrl, originalUrl })),
+      videos: videos.map((v) => ({ ...publicMediaItem(v), thumbnailUrl: v.thumbnailUrl })),
+    });
+  }
   const galleryData: GalleryData = { trip, images, videos };
   return res.json(galleryData);
 });

@@ -8,7 +8,8 @@ import { authFetch } from './contexts/AuthContext';
 /** A single photo in the highlight tier response. */
 export interface TierPhotoItem {
   id: string;
-  filePath: string;
+  /** Owner/admin responses only (H-5). */
+  filePath?: string;
   thumbnailUrl: string;
   originalUrl: string;
   category: string | null;

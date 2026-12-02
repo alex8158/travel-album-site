@@ -1,6 +1,7 @@
 import { Router, Request, Response } from 'express';
 import { v4 as uuidv4 } from 'uuid';
 import { getDb } from '../database';
+import { publicTrip } from '../helpers/publicProjection';
 import type { TripSummary, TripVisibility } from '../types';
 import { TripRow, rowToTrip } from '../helpers/tripRow';
 import { authMiddleware, requireAuth } from '../middleware/auth';
@@ -67,7 +68,7 @@ router.get('/', authMiddleware, (_req: Request, res: Response) => {
 });
 
 // GET /api/trips/:id — Get a single trip
-router.get('/:id', (req: Request, res: Response) => {
+router.get('/:id', authMiddleware, (req: Request, res: Response) => {
   const db = getDb();
   const row = db.prepare('SELECT * FROM trips WHERE id = ?').get(req.params.id) as TripRow | undefined;
 
@@ -75,7 +76,9 @@ router.get('/:id', (req: Request, res: Response) => {
     return res.status(404).json({ error: { code: 'NOT_FOUND', message: '旅行不存在' } });
   }
 
-  return res.json(rowToTrip(row));
+  // G-18: the owner's userId only for the owner or an admin (LoginPage uses it to route the owner).
+  const isOwnerOrAdmin = req.user != null && (req.user.role === 'admin' || req.user.userId === row.user_id);
+  return res.json(isOwnerOrAdmin ? rowToTrip(row) : publicTrip(rowToTrip(row)));
 });
 
 // PUT /api/trips/:id — Update trip title and/or description (requires auth + owner/admin)

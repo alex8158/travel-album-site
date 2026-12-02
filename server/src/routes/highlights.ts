@@ -3,6 +3,7 @@ import fs from 'fs';
 import path from 'path';
 import { v4 as uuidv4 } from 'uuid';
 import { getDb } from '../database';
+import { withoutFilePath } from '../helpers/publicProjection';
 import { authMiddleware, requireAuth } from '../middleware/auth';
 import {
   runHighlightEvaluation,
@@ -326,7 +327,8 @@ router.get('/:id/tier-photos', authMiddleware, async (req: Request, res: Respons
     return res.status(500).json({ error: { code: 'INTERNAL_ERROR', message: '服务器内部错误' } });
   }
 
-  return res.json({ photos, slideshowUrls });
+  // H-5: no stored path for non-owners.
+  return res.json({ photos: isOwnerOrAdmin ? photos : photos.map(withoutFilePath), slideshowUrls });
 });
 
 // ---------------------------------------------------------------------------
@@ -387,7 +389,7 @@ router.get('/:id/highlight-photos', authMiddleware, (req: Request, res: Response
     reason: row.reason,
   }));
 
-  return res.json({ photos });
+  return res.json({ photos: isOwnerOrAdmin ? photos : photos.map(withoutFilePath) });
 });
 
 // ---------------------------------------------------------------------------

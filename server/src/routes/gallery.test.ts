@@ -193,8 +193,11 @@ describe('GET /api/trips/:id/gallery', () => {
     const defaultImg = res.body.images.find((i: any) => i.isDefault);
     expect(defaultImg).toBeDefined();
     expect(defaultImg.item.id).toBe(img1);
-    expect(defaultImg.duplicateGroup).toBeDefined();
-    expect(defaultImg.duplicateGroup.id).toBe(groupId);
+    // Anonymous: no group link on the public surface (G-18 / H-5 ruling 2026-11-19; group routes are owner/admin
+    // only since G-25). The owner still gets it.
+    expect(defaultImg.duplicateGroup).toBeUndefined();
+    const own = await request(await local()).get(`/api/trips/${tripId}/gallery`).set('Authorization', `Bearer ${owner.token}`);
+    expect(own.body.images.find((i: any) => i.isDefault).duplicateGroup.id).toBe(groupId);
 
     const ungroupedImg = res.body.images.find((i: any) => !i.isDefault);
     expect(ungroupedImg).toBeDefined();
