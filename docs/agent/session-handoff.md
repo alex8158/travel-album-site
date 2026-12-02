@@ -187,11 +187,17 @@ Order: G-23 record → G-25 rest → G-2 → G-5 → remaining 本版必做 / �
 | 11 | smart-curation 11.1/11.2/11.3/12.1 verified with tests | done (local) | `d65045e` | `round40-continuous/sc/` | 13.1/13.2 need the requirement-12 decision → pending list |
 | 12 | Real-image integrated check (G-4, G-25, G-2, G-5, G-7, G-12) + browser owner flow | done | image from `70dbf6f` | `round40-continuous/e2e/` | — |
 | 13 | known-issues 12e markRunning outside try | done (local) | `06424f7` | `round40-continuous/k12e/` | — |
-| 14 | Run stopped: every item that can advance without the user is done | stopped 2026-11-19 | `64aa22c` (HEAD) | `round40-continuous/RESULTS.md` | the pending list below |
+| 14 | Round40 stop point (resumed in round41) | resumed | `64aa22c` (HEAD) | `round40-continuous/RESULTS.md` | the pending list below |
+| 15 | Round41: CI on `d43439a` (acceptance/node24-4693af0-20261117, fast-forward) | success | run 46793457305 | https://github.com/alex8158/travel-album-site/actions/runs/46793457305 | re-run on the final candidate |
+| 16 | Settings page visibility toggle (PUT without token, list omitted unlisted trips) | done (local; browser before/after on committed and kept versions) | `d60ab51` | `round41-continuous/settings/` | kept working-tree `SettingsPage.tsx` still the old request code + the user's kept `SettingsPage.test.tsx` mocks axios → pending list |
+| 17 | G-23/G-25 record + private cover as duplicate-group member | done | `5c327c3`, `b6968a0` | `round41-continuous/g23-g25/` | — |
+| 18 | known-issues 12i (per-file DB, env baseline) | done (shuffled orders pass) | `fef351f` | `round41-continuous/k12i/` | — |
+| 19 | G-28 merged result download | in progress | — | — | — |
 
 Pending decisions (need the user): see the list at the end of this section.
 
 Pending-decision list (each needs the user; nothing else is waiting on local work):
+- Kept `client/src/pages/SettingsPage.tsx` (wording) does not contain the `d60ab51` request fix, and the kept `SettingsPage.test.tsx` mocks axios. To carry both: apply `round41-continuous/settings/settings-worktree.patch` to the working-tree file and switch that test to a fetch mock (then update the protected SHA-1 reference). Until then a build from the working tree has the broken toggle; builds from commits are fixed.
 - CI for the round40 commits (`7a13274..HEAD`): push `v2-smart-media` HEAD as a fast-forward to `acceptance/node24-4693af0-20261117` (needs push approval). Local checks only so far.
 - Production (H-1): first launch or update; target; then G-21/G-22/G-24/G-25/G-27/G-26 production checks, G-4 instance credential, G-5 behind the real proxy, H-2 rollback check, H-3 host Node / `setup.sh` / `release.yml` notes.
 - H-4 old signed thumbnail URL after expiry: needs an AWS run.
