@@ -192,7 +192,11 @@ Order: G-23 record → G-25 rest → G-2 → G-5 → remaining 本版必做 / �
 | 16 | Settings page visibility toggle (PUT without token, list omitted unlisted trips) | done (local; browser before/after on committed and kept versions) | `d60ab51` | `round41-continuous/settings/` | kept working-tree `SettingsPage.tsx` still the old request code + the user's kept `SettingsPage.test.tsx` mocks axios → pending list |
 | 17 | G-23/G-25 record + private cover as duplicate-group member | done | `5c327c3`, `b6968a0` | `round41-continuous/g23-g25/` | — |
 | 18 | known-issues 12i (per-file DB, env baseline) | done (shuffled orders pass) | `fef351f` | `round41-continuous/k12i/` | — |
-| 19 | G-28 merged result download | in progress | — | — | — |
+| 19 | G-28 merge result download; merges no longer overwrite the published version | done (local) | `9a38d5b` | `round41-continuous/g28/` | — |
+| 20 | G-30 AI editing conflicts → 409 | done (local) | `5ca2161` | `round41-continuous/g30/` | — |
+| 21 | G-18 / H-5 public fields (no userId, no stored paths for non-owners) | done (local; Chrome: cover, album, play, seek) | `0a209e0`, record `835c924` | `round41-continuous/g18/` | — |
+| 22 | smart-curation 需求 12 kept and annotated; tasks 13.x | done | `b586ec6`, `067c58b` | `round41-continuous/scd/` | — |
+| 23 | G-3 server-side sessions (schema change) | implemented on local branch `g3-server-sessions` (`9e0ab44`), NOT in the candidate; migration checked: new install, old-DB upgrade, rollback | `9e0ab44` | `round41-continuous/g3/` | user decides whether to merge it into this release |
 
 Pending decisions (need the user): see the list at the end of this section.
 
@@ -208,4 +212,4 @@ Pending-decision list (each needs the user; nothing else is waiting on local wor
 - Optional `*` spec tasks (≈170), known-issues 12b/12c/12d/12f, G-1/G-8/G-9/G-10/G-11/G-13–G-17, H-6, H-7: deferrable per the round36 grouping; say if any should be done for this release.
 - SettingsPage (`client/src/pages/SettingsPage.tsx`, a kept working-tree file) calls `PUT /api/trips/:id/visibility` with plain `axios` and no token; the server requires login, so the page's visibility toggle most likely fails for owners too (code inference). The file may not be edited under the kept-items rule: allow editing it (switch to `authFetch`), or keep it as is.
 - smart-curation 需求 12 (tasks 13.1/13.2): `runAIFinalDedup` is no longer called; `sceneDedup` replaced it. Choose: (1) keep 需求 12 marked as superseded with the code kept for rollback, (2) rewrite 需求 12 to describe sceneDedup, (3) retire 需求 12 and leave cross-photo dedup to `photo-curation-fix`.
-- G-3 server-side logout / per-token revocation: needs a schema change (token version or revocation table). Approve the schema change, or accept G-3 as not blocking (your round39 ruling) and leave it.
+- G-3: implemented and migration-tested on local branch `g3-server-sessions` (`9e0ab44`, patch `round41-continuous/g3/g3-server-sessions.patch`), kept out of the candidate because it changes the schema (additive: `users.sessions_valid_after`, `revoked_sessions`). Rollback to code without it works on the upgraded DB, but sessions it revoked are valid again until expiry. Decide: merge into this release, or later.
