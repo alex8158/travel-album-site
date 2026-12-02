@@ -19,6 +19,11 @@ const router = Router();
 
 /** Headers of a video download that must not survive on an error response sent instead of the file. */
 const VIDEO_DOWNLOAD_HEADERS = ['Content-Type', 'Content-Disposition', 'Content-Length', 'Content-Range', 'Accept-Ranges', 'ETag', 'Last-Modified'];
+/** Storage key of a ClipEditor merge result (G-28). One per merge job; never a media row's compiled_path. */
+export function clipMergeKey(tripId: string, mediaId: string, jobId: string): string {
+  return `${tripId}/merged/${mediaId}_clipmerge_${jobId}.mp4`;
+}
+
 function clearVideoDownloadHeaders(res: Response): void {
   for (const h of VIDEO_DOWNLOAD_HEADERS) res.removeHeader(h);
 }
@@ -223,6 +228,8 @@ router.post(
         segmentIndices: segmentIndices.map(Number),
         transitionType,
         transitionDuration: transitionDuration ? Number(transitionDuration) : undefined,
+        // G-28: own key per merge job; compiled_path and visibility are not touched (no implicit publish).
+        outputRelativePath: clipMergeKey(tripId, mediaId, jobId),
       });
 
       if (result.success) {
@@ -234,6 +241,52 @@ router.post(
       const message = err instanceof Error ? err.message : String(err);
       console.error(`[clips] Merge failed for ${mediaId}: ${message}`);
       reporter.markFailed(message);
+    }
+  },
+);
+
+// ---------------------------------------------------------------------------
+// GET /api/media/:mediaId/merge/:jobId/download — download a ClipEditor merge result (G-28)
+// ---------------------------------------------------------------------------
+// Same gate as download-compiled (G-24, 需求 9 AC 24): owner/admin only, everyone else the same 404, decided
+// before any job or storage access. The job must be a completed merge of this media's trip whose result is
+// exactly this media's merge key.
+router.get(
+  '/:mediaId/merge/:jobId/download',
+  authMiddleware,
+  privateNoStore,
+  requireAuth,
+  async (req: Request, res: Response, next: NextFunction) => {
+    const mediaId = req.params.mediaId as string;
+    const jobId = req.params.jobId as string;
+    const access = authorizeOwnerFileDownload(req, mediaId);
+    if (!access) return res.status(404).json(OWNER_FILE_NOT_FOUND_BODY);
+    const media = getDb().prepare('SELECT trip_id, original_filename FROM media_items WHERE id = ?').get(mediaId) as
+      { trip_id: string; original_filename: string | null } | undefined;
+    const job = getDb().prepare('SELECT trip_id, status, result_json FROM processing_jobs WHERE id = ?').get(jobId) as
+      { trip_id: string; status: string; result_json: string | null } | undefined;
+    const key = media ? clipMergeKey(media.trip_id, mediaId, jobId) : null;
+    let resultKey: unknown = null;
+    try { resultKey = job?.result_json ? (JSON.parse(job.result_json) as { mergedPath?: unknown }).mergedPath : null; } catch { resultKey = null; }
+    if (!media || !job || job.trip_id !== media.trip_id || job.status !== 'completed' || resultKey !== key) {
+      return res.status(404).json({ error: { code: 'NO_MERGE_RESULT', message: '没有可下载的合并结果' } });
+    }
+    try {
+      const localPath = await getStorageProvider().downloadToTemp(key!);
+      if (!fs.existsSync(localPath)) return res.status(404).json({ error: { code: 'FILE_NOT_FOUND', message: '文件不存在' } });
+      const filename = `${media.original_filename?.replace(/\.[^.]+$/, '') || mediaId}_merged.mp4`;
+      res.setHeader('Content-Disposition', `attachment; filename="${encodeURIComponent(filename)}"`);
+      res.setHeader('Content-Type', 'video/mp4');
+      return res.sendFile(localPath, (err?: Error & { code?: string; syscall?: string }) => {
+        if (!err) return;
+        if (err.code === 'ECONNABORTED' || err.syscall === 'write') return;
+        if (res.headersSent) { res.destroy(err); return; }
+        clearVideoDownloadHeaders(res);
+        next(err);
+      });
+    } catch (err) {
+      clearVideoDownloadHeaders(res);
+      return res.status(500).json({ error: { code: 'DOWNLOAD_ERROR', message: err instanceof Error ? err.message : String(err) } });
     }
   },
 );

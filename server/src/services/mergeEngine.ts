@@ -29,6 +29,12 @@ export interface SegmentMergeRequest {
   segmentIndices: number[];
   transitionType?: 'none' | 'fade' | 'crossfade';
   transitionDuration?: number;
+  /**
+   * Storage key for the result. Default `{trip}/merged/{media}_merged.mp4`, the key re-edit publishes as
+   * `compiled_path`. The ClipEditor merge passes its own key so a merge never overwrites the published
+   * version (G-28: publishing stays an explicit user action).
+   */
+  outputRelativePath?: string;
 }
 
 export interface SegmentMergeResult {
@@ -116,7 +122,7 @@ export async function mergeSegments(
     }
 
     // Save via StorageProvider
-    const mergedRelativePath = `${request.tripId}/merged/${request.mediaId}_merged.mp4`;
+    const mergedRelativePath = request.outputRelativePath ?? `${request.tripId}/merged/${request.mediaId}_merged.mp4`;
     const storageProvider = getStorageProvider();
     const mergedBuffer = fs.readFileSync(mergedTempPath);
     await storageProvider.save(mergedRelativePath, mergedBuffer);

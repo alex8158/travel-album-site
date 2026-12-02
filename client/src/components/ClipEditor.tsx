@@ -69,7 +69,7 @@ export default function ClipEditor({ mediaId, tripId: _tripId, onClose }: ClipEd
 
   // Merge state
   const [merging, setMerging] = useState(false);
-  const [_mergeJobId, setMergeJobId] = useState<string | null>(null);
+  const [mergeJobId, setMergeJobId] = useState<string | null>(null);
   const [mergeStatus, setMergeStatus] = useState<string>('');
   const [mergePercent, setMergePercent] = useState(0);
   const [mergeResult, setMergeResult] = useState<MergeResult | null>(null);
@@ -486,13 +486,14 @@ export default function ClipEditor({ mediaId, tripId: _tripId, onClose }: ClipEd
           <button
             onClick={async () => {
               try {
-                const res = await authFetch(`/api/media/${mediaId}/download-compiled`);
+                // G-28: the result of this merge job, not the published compiled version.
+                const res = await authFetch(`/api/media/${mediaId}/merge/${mergeJobId}/download`);
                 if (!res.ok) throw new Error('下载失败');
                 const blob = await res.blob();
                 const url = URL.createObjectURL(blob);
                 const a = document.createElement('a');
                 a.href = url;
-                a.download = `compiled-${mediaId}.mp4`;
+                a.download = `merged-${mediaId}.mp4`;
                 document.body.appendChild(a);
                 a.click();
                 document.body.removeChild(a);
