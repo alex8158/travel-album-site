@@ -8,8 +8,8 @@
  */
 
 import { Router, Request, Response, NextFunction } from 'express';
-import { v4 as uuidv4 } from 'uuid';
 import { getDb } from '../database';
+import { createTripJobOrConflict } from '../helpers/tripJobCreation';
 import { authMiddleware, requireAuth, requireAdmin } from '../middleware/auth';
 import { getAIProviderRegistry } from '../services/ai';
 import { ContentAnalyzer } from '../services/ai/contentAnalyzer';
@@ -100,17 +100,22 @@ function getMediaOrFail(mediaId: string, userId: string, userRole: string, res: 
 /**
  * Create a processing_job record and return the jobId.
  */
-function createProcessingJob(tripId: string, mediaId: string, jobType: string): string {
-  const db = getDb();
-  const jobId = uuidv4();
-  const now = new Date().toISOString();
-
-  db.prepare(
-    `INSERT INTO processing_jobs (id, trip_id, status, created_at)
-     VALUES (?, ?, 'queued', ?)`
-  ).run(jobId, tripId, now);
-
-  return jobId;
+/**
+ * Create the trip's processing job, or answer the request when it cannot be created (G-30): another active
+ * job on the same trip → 409 ALREADY_PROCESSING with existingJobId, the same contract as the clips/compile
+ * routes (G-29, helpers/tripJobCreation.ts); any other insert failure → 500. Returns null when it answered.
+ */
+function createProcessingJob(tripId: string, _mediaId: string, jobType: string, res: Response): string | null {
+  const job = createTripJobOrConflict(getDb(), tripId, jobType);
+  if (job.kind === 'created') return job.jobId;
+  if (job.kind === 'conflict') {
+    res.status(409).json({ error: { code: 'ALREADY_PROCESSING', message: '该旅行正在处理中', existingJobId: job.existingJobId } });
+    return null;
+  }
+  const message = job.error instanceof Error ? job.error.message : String(job.error);
+  console.error(`[aiEditing] tripId=${tripId} job=${jobType} creation failed: ${message}`);
+  res.status(500).json({ error: { code: 'INTERNAL_ERROR', message: '服务器内部错误' } });
+  return null;
 }
 
 // ===========================================================================
@@ -135,7 +140,8 @@ router.post(
       const userId = req.user!.userId;
 
       // Create processing job
-      const jobId = createProcessingJob(media.trip_id, media.id, 'ai_analyze');
+      const jobId = createProcessingJob(media.trip_id, media.id, 'ai_analyze', res);
+      if (!jobId) return;
 
       // Run analysis asynchronously (fire-and-forget with job tracking)
       const registry = getAIProviderRegistry();
@@ -266,7 +272,8 @@ router.post(
       }
 
       // Create processing job
-      const jobId = createProcessingJob(media.trip_id, media.id, 'ai_edit_plan');
+      const jobId = createProcessingJob(media.trip_id, media.id, 'ai_edit_plan', res);
+      if (!jobId) return;
 
       const registry = getAIProviderRegistry();
       const provider = registry.getDefault();
@@ -393,7 +400,8 @@ router.post(
       }
 
       // Create processing job
-      const jobId = createProcessingJob(media.trip_id, media.id, 'ai_text');
+      const jobId = createProcessingJob(media.trip_id, media.id, 'ai_text', res);
+      if (!jobId) return;
 
       const registry = getAIProviderRegistry();
       const provider = registry.getDefault();
