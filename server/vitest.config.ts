@@ -22,6 +22,8 @@ export default defineConfig({
     environment: 'node',
     include: ['src/**/*.test.ts'],
     env: testEnv,
+    // One fresh database per test file, so no file depends on what earlier files left (known-issues 12i).
+    setupFiles: ['./test-support/perFileDatabase.ts'],
     testTimeout: 30000,
     fileParallelism: false,
     pool: 'forks',

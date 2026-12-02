@@ -116,7 +116,8 @@ describe('LocalStorageProvider', () => {
       // We can verify by checking downloadToTemp returns a path based on ./uploads
       await expect(p.downloadToTemp('test.txt')).resolves.toBe(path.resolve('./uploads', 'test.txt'));
 
-      process.env.LOCAL_STORAGE_PATH = originalEnv;
+      // restore without turning an unset variable into the string "undefined" (known-issues 12i)
+      if (originalEnv === undefined) delete process.env.LOCAL_STORAGE_PATH; else process.env.LOCAL_STORAGE_PATH = originalEnv;
     });
   });
 });

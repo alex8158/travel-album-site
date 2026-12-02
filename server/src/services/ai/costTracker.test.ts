@@ -179,7 +179,7 @@ describe('BudgetController', () => {
     expect(controller.getGlobalDefault()).toBe(15.5);
 
     if (original !== undefined) {
-      process.env.AI_MONTHLY_BUDGET_LIMIT = original;
+      if (original === undefined) delete process.env.AI_MONTHLY_BUDGET_LIMIT; else process.env.AI_MONTHLY_BUDGET_LIMIT = original;
     } else {
       delete process.env.AI_MONTHLY_BUDGET_LIMIT;
     }

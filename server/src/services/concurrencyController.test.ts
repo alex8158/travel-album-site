@@ -159,7 +159,7 @@ describe('ConcurrencyController', () => {
 
     afterEach(() => {
       if (originalEnv !== undefined) {
-        process.env.VIDEO_MAX_CONCURRENT_SEGMENTS = originalEnv;
+        if (originalEnv === undefined) delete process.env.VIDEO_MAX_CONCURRENT_SEGMENTS; else process.env.VIDEO_MAX_CONCURRENT_SEGMENTS = originalEnv;
       } else {
         delete process.env.VIDEO_MAX_CONCURRENT_SEGMENTS;
       }
@@ -221,7 +221,7 @@ describe('ConcurrencyController', () => {
 
     afterEach(() => {
       if (originalEnv !== undefined) {
-        process.env.VIDEO_MAX_CONCURRENT_SEGMENTS = originalEnv;
+        if (originalEnv === undefined) delete process.env.VIDEO_MAX_CONCURRENT_SEGMENTS; else process.env.VIDEO_MAX_CONCURRENT_SEGMENTS = originalEnv;
       } else {
         delete process.env.VIDEO_MAX_CONCURRENT_SEGMENTS;
       }
