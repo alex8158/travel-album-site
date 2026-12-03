@@ -482,6 +482,21 @@ Registered 2026-11-19 (round40). **Fixed 2026-11-19 in `fef351f`.**
 * Fix: `server/test-support/perFileDatabase.ts` (vitest `setupFiles`) gives every test file a fresh database file and resets `process.env` to the run's baseline; the three restores delete unset variables.
 * Evidence: `round41-continuous/k12i/`: full suite with `--sequence.shuffle.files`, seeds 11/22/33 on the previous HEAD fail (79, 52, 40 tests); seeds 11/22/33/44/55 after the fix 1699/1699 each; default order 1699/1699.
 
+## 12j. Several processes sharing TEMP_DIR broke each other's thumbnail generation (H-6); fixed in `d6cdb97`
+
+Registered and fixed 2026-11-19 (round41). The in-process de-duplication in `routes/mediaServing.ts` covers one Node process. Across processes (pm2 workers, a second container on the same volumes), `services/thumbnailGenerator.ts` used temp names derived from the output only (`<id>_thumb_frame.jpg`, `<id>_thumb.webp`), so one generation deleted or overwrote the other's files. Two built server processes on one database, uploads and TEMP_DIR, owner requests for videos without a thumbnail: 48/64 and 96/144 succeeded, the rest got 404 `THUMBNAIL_FAILED` ("Input file is missing", ENOENT); in one run a video ended with no stored thumbnail. Six concurrent calls in one process with the old names also crashed the vitest worker. Temp names now carry a random UUID per call; after the fix 64/64, 144/144 and 144/144, all stored thumbnails valid, no temp files left. Test: `services/thumbnailGenerator.concurrent.ffmpeg.test.ts` (real ffmpeg; restoring the old video names crashes the file, the old image name fails it 3/3). Evidence `round41-continuous/h6/`.
+
+Still open: `LocalStorageProvider.save` writes the final file in place (no temp file + rename), so a reader in another process could see a partly written thumbnail. Not observed (one body size per media in every run). Changing it is a storage-layer change and was not made.
+
+## 12k. Default background music is never seeded on a fresh database; each start leaves one orphan file
+
+Registered 2026-11-19 (round41). Not fixed: needs a decision.
+
+* `services/audioSeed.ts` inserts the three default tracks with `user_id = 'system'`. `audio_tracks.user_id` has `FOREIGN KEY (user_id) REFERENCES users(id)` (`database.ts`), and no code creates a `system` user, so the first insert fails with `SQLITE_CONSTRAINT_FOREIGNKEY` (logged from `index.ts` line 60, startup continues).
+* The file is saved to storage before the insert, so every start writes one more `audio/system/<uuid>.mp3` that no row points to. Three starts of the built server on a fresh database: 1, 2, 3 files, 0 rows (evidence `round41-continuous/audio-seed/`). Round34's real-S3 run also found 2 `audio/system/` objects. In S3 mode this is one small object per start.
+* Effect: the music picker shows no system tracks on a fresh install; user-uploaded tracks are unaffected.
+* Options (each changes data or schema, so not done without approval): (1) create a disabled `system` user row at start-up (it would appear in the admin user list unless filtered); (2) drop or relax the foreign key (schema change); (3) save the file only after a successful insert, which stops the orphans but still seeds nothing. Existing orphan files would need a separate, approved clean-up.
+
 ## 13. What Agents Should Update Here
 
 Agents should update this file when they discover:
