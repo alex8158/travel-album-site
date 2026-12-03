@@ -205,6 +205,9 @@ Order: G-23 record → G-25 rest → G-2 → G-5 → remaining 本版必做 / �
 | 29 | H-2 rollback rehearsal (independent images, temporary volumes) | done locally: old→candidate→old on the migrated DB, `f071202` and `3f0dfed`, 38/48/58 steps all ok, integrity ok | `f40b833` | `round41-continuous/h2/`, `docs/release-notes-draft.md` | real deployed SHA, S3, clip/merge paths |
 | 30 | H-3 Node / `setup.sh` / `release.yml` notes | release notes draft verified locally (Docker, archive on Node 18 and 24); `release.yml` diff proposed, not applied | `f40b833` | `round41-continuous/h3/`, `docs/release-notes-draft.md` | approval to change `release.yml` / `deploy.yml` / `setup.sh` |
 | 31 | Registered G-1, G-8, G-9, G-10, G-11, G-13–G-17, H-7, 12b rest | checked, not done: each needs a product decision, a schema change, a contract change or a broad refactor (reasons in the pending list) | — | — | user decision per item |
+| 32 | Optional `*` spec tasks (172): coverage audit | done: 38 already covered (ticked with evidence), 18 not applicable to the live code (noted, left open), 35 partial, 81 not covered | `56bce60` | `round41-continuous/optional-tests/COVERAGE.md` | — |
+| 33 | Optional tests batch 1 (18 tasks: survivor dedup 4.1–4.6, reducer, TempPathCache, part size, uploadId 409, highlight batching/truncation, truncateError, debug report) | done: 9 new files, 28 tests, 10/10 mutations caught; server 1749/1749 | `56bce60` | `round41-continuous/optional-tests/` | remaining ~98 partial / not covered tasks: next batches by feature (list in COVERAGE.md §3 "next in line") |
+| 34 | New: highlight-tier batches below the required 10 photos | registered, known-issues 12l | `56bce60` | `round41-continuous/optional-tests/` | decide: fix the code (`ceil(n/15)` even split) or relax Requirement 4 |
 
 Pending decisions (need the user): see the list at the end of this section.
 
@@ -214,6 +217,8 @@ Pending-decision list (each needs the user; nothing else is waiting on local wor
 - H-3: approve or reject the `release.yml` diff in `docs/release-notes-draft.md` and the Node 24 proposal for `deploy.yml` / `setup.sh` (`round29-node24-ci-click/node24-migration-proposal.patch`). Deployment configuration; not changed.
 - known-issues 12k (default music): choose an option (system user row / relax the foreign key / save after insert), plus whether to clean the orphan `audio/system/` files.
 - 12f: add `npx tsc -p tsconfig.tests.json` to CI (`acceptance.yml`)?
+- known-issues 12l (highlight-tier batch size): change `createTierBatches` (AI curation stage) or the requirement.
+- Optional tests after batch 1: about 98 partial / not covered tasks remain (COVERAGE.md); continue batch by batch, or stop here for this release.
 - Registered items checked in round41 and left for a decision: G-1 (client trusts the decoded role; UI only since G-2), G-9 (needs changing the `TOKEN_INVALID` contract in 需求 2 AC 4 / 需求 9 AC 24), G-10 and G-11 (refactors of auth/ownership code), G-8, G-13, G-14, G-17 (schema), G-15, G-16 (product rules; G-16 may conflict with existing usernames), H-7 option 3 (adds six environment variables), 12b rest (four production modules hard-code `server/uploads`).
 - H-4 old signed thumbnail URL after expiry: needs an AWS run.
 - G-20 remainder (merged-video provenance, orphan cleanup): ruled deferrable; needs a schema change when taken up.
