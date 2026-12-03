@@ -35,22 +35,26 @@
     - 实现 `validateSegmentIndices(indices, maxIndex)`: 验证索引有效性，空数组或无效索引返回错误
     - _Requirements: 1.3, 1.4, 3.5, 3.6, 7.4, 7.5, 7.9, 7.10_
 
-  - [ ]* 2.3 Property 1: 贪心评分选择与时长目标
+  - [x]* 2.3 Property 1: 贪心评分选择与时长目标
+      > 2026-11-19 (round41): covered by existing tests: segmentSelector.test.ts:84 "greedy", :99 "stop when cumulative…", :113 "select all eligible…" (audit `round41-continuous/optional-tests/COVERAGE.md`).
     - **Property 1: 贪心评分选择与时长目标**
     - 使用 fast-check 验证：对任意有效片段集合和目标时长 T，选择器按 overallScore 降序贪心选择直到累计时长 ≥ T；可用片段总时长不足 T 时选择全部符合条件的片段
     - **Validates: Requirements 1.2, 1.3, 6.3, 6.6, 3.2**
 
-  - [ ]* 2.4 Property 2: 严重低质量标签排除
+  - [x]* 2.4 Property 2: 严重低质量标签排除
+      > 2026-11-19 (round41): covered by existing tests: segmentSelector.test.ts:37, :49, :60 (audit `round41-continuous/optional-tests/COVERAGE.md`).
     - **Property 2: 严重低质量标签排除**
     - 使用 fast-check 验证：选择结果中不包含任何 severely_blurry/severely_shaky/severely_exposed 标签的片段
     - **Validates: Requirements 1.5**
 
-  - [ ]* 2.5 Property 3: 低评分排除
+  - [x]* 2.5 Property 3: 低评分排除
+      > 2026-11-19 (round41): covered by existing tests: segmentSelector.test.ts:71 (audit `round41-continuous/optional-tests/COVERAGE.md`).
     - **Property 3: 低评分排除**
     - 使用 fast-check 验证：选择结果中不包含任何 overallScore < 30 的片段
     - **Validates: Requirements 6.2**
 
-  - [ ]* 2.6 Property 4: 时间顺序输出
+  - [x]* 2.6 Property 4: 时间顺序输出
+      > 2026-11-19 (round41): covered by existing tests: segmentSelector.test.ts:126 (audit `round41-continuous/optional-tests/COVERAGE.md`).
     - **Property 4: 时间顺序输出**
     - 使用 fast-check 验证：最终输出的片段列表按 startTime 升序排列
     - **Validates: Requirements 1.6, 6.4**
@@ -60,17 +64,20 @@
     - 使用 fast-check 验证：原始时长 < 60s 且所有片段均非严重低质量时，不应生成 Compiled_Video
     - **Validates: Requirements 1.4, 3.3**
 
-  - [ ]* 2.8 Property 6: 目标时长参数验证
+  - [x]* 2.8 Property 6: 目标时长参数验证
+      > 2026-11-19 (round41): covered by existing tests: segmentSelector.test.ts:234-268 (audit `round41-continuous/optional-tests/COVERAGE.md`).
     - **Property 6: 目标时长参数验证**
     - 使用 fast-check 验证：targetDuration 仅在 [10, 600] 范围内的正整数时被接受
     - **Validates: Requirements 3.5, 3.6, 7.5, 7.10**
 
-  - [ ]* 2.9 Property 7: 邻近片段优先
+  - [x]* 2.9 Property 7: 邻近片段优先
+      > 2026-11-19 (round41): covered by existing tests: segmentSelector.test.ts:158, :176, :191 (audit `round41-continuous/optional-tests/COVERAGE.md`).
     - **Property 7: 邻近片段优先**
     - 使用 fast-check 验证：分差 ≤ 10 且 startTime 间隔 ≤ 5s 的片段优先选择能形成连续区间的
     - **Validates: Requirements 6.5**
 
-  - [ ]* 2.10 Property 8: 片段索引验证
+  - [x]* 2.10 Property 8: 片段索引验证
+      > 2026-11-19 (round41): covered by existing tests: segmentSelector.test.ts:278-308 (audit `round41-continuous/optional-tests/COVERAGE.md`).
     - **Property 8: 片段索引验证**
     - 使用 fast-check 验证：segmentIndices 中所有索引在 [0, 片段总数-1] 范围内；空数组或无效索引返回错误
     - **Validates: Requirements 7.4, 7.9**
@@ -118,12 +125,14 @@
     - 无有效片段时设置 processing_error 为"无有效片段"
     - _Requirements: 1.1, 1.6, 1.7, 1.8, 1.9, 3.1, 3.2, 3.3, 3.4, 3.7, 5.5, 5.6, 5.7, 5.8, 5.9, 8.3_
 
-  - [ ]* 5.2 Property 9: 最大选择数量限制
+  - [x]* 5.2 Property 9: 最大选择数量限制
+      > 2026-11-19 (round41): covered by existing tests: client SegmentAdjuster.test.tsx:128 "enforces max 50 selection limit". Note: note: the server (compile.ts) has no 50 cap (audit `round41-continuous/optional-tests/COVERAGE.md`).
     - **Property 9: 最大选择数量限制**
     - 使用 fast-check 验证：用户片段选择操作中选中片段数量不超过 50 个
     - **Validates: Requirements 5.3**
 
-  - [ ]* 5.3 Property 10: 错误信息截断
+  - [x]* 5.3 Property 10: 错误信息截断
+      > 2026-11-19 (round41): written: `server/src/services/compilationEngine.truncate.test.ts` (verified in an isolated copy; mutation checks caught).
     - **Property 10: 错误信息截断**
     - 使用 fast-check 验证：写入 processing_error 字段的内容长度不超过 500 字符
     - **Validates: Requirements 8.3**

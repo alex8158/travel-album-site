@@ -23,12 +23,14 @@ Replace the existing `aiScreening` pipeline stage with a two-phase Smart Curatio
     - _Requirements: 1.1, 1.2, 1.3, 1.4, 1.5, 1.6_
 
   - [ ]* 2.2 Write property test: Tiered Grouping by Cosine Similarity
+      > 2026-11-19 (round41): not applicable to the live code path: caller only smartCurationEngine.ts:35. Thresholds themselves tested: similarityThresholds.test.ts:18-28 (audit `round41-continuous/optional-tests/COVERAGE.md`). Left open; no test written for code nothing calls.
     - **Property 1: Tiered Grouping by Cosine Similarity**
     - **Validates: Requirements 1.2, 1.3, 1.4**
     - Create `server/src/services/smartCuration/smartCuration.property.test.ts`
     - Generate random embedding vectors and verify grouping thresholds are applied correctly
 
   - [ ]* 2.3 Write property test: Union-Find Grouping Transitivity
+      > 2026-11-19 (round41): not applicable to the live code path: same. Live equivalent: unionFind.test.ts:43 "transitive connectivity" (audit `round41-continuous/optional-tests/COVERAGE.md`). Left open; no test written for code nothing calls.
     - **Property 10: Union-Find Grouping Transitivity**
     - **Validates: Requirements 1.1**
     - Verify that if sim(A,B) >= threshold and sim(B,C) >= threshold, then A, B, C are all in the same group
@@ -42,6 +44,7 @@ Replace the existing `aiScreening` pipeline stage with a two-phase Smart Curatio
     - _Requirements: 3.3, 3.5, 8.2, 8.3_
 
   - [ ]* 3.2 Write property test: Pre-selection Reduces Large Groups to At Most 5
+      > 2026-11-19 (round41): not applicable to the live code path: callers only smartCurationEngine.ts:277, :306 (audit `round41-continuous/optional-tests/COVERAGE.md`). Left open; no test written for code nothing calls.
     - **Property 3: Pre-selection Reduces Large Groups to At Most 5**
     - **Validates: Requirements 3.3, 8.2**
     - Verify that for any group with > 5 candidates, preselectTopCandidates returns at most 5 and they are the top-scoring ones
@@ -59,16 +62,19 @@ Replace the existing `aiScreening` pipeline stage with a two-phase Smart Curatio
     - _Requirements: 2.1, 2.2, 2.3, 3.1, 3.2, 3.4, 9.1, 9.2, 9.3_
 
   - [ ]* 5.2 Write property test: Group Size Determines Keep Quota
+      > 2026-11-19 (round41): not applicable to the live code path: callers only smartCurationEngine.ts:318, :466 (audit `round41-continuous/optional-tests/COVERAGE.md`). Left open; no test written for code nothing calls.
     - **Property 2: Group Size Determines Keep Quota**
     - **Validates: Requirements 2.1, 2.2, 2.3**
     - Verify getKeepQuota returns correct min/max for all group size ranges
 
   - [ ]* 5.3 Write property test: VLM Response Parsing Round-Trip
+      > 2026-11-19 (round41): not applicable to the live code path: only via smartCurationEngine. Live equivalent: vlmClient.preservation.test.ts:236-353 (`parseSceneDedupResponse`) (audit `round41-continuous/optional-tests/COVERAGE.md`). Left open; no test written for code nothing calls.
     - **Property 4: VLM Response Parsing Round-Trip**
     - **Validates: Requirements 3.4**
     - Generate valid VLMSelectionResponse objects, serialize to JSON, parse back, verify equivalence
 
   - [ ]* 5.4 Write property test: Trash Reason Matches Group Type
+      > 2026-11-19 (round41): not applicable to the live code path: live equivalent: sceneDedup.test.ts:57; vlmClient.preservation.test.ts:323, :353 (audit `round41-continuous/optional-tests/COVERAGE.md`). Left open; no test written for code nothing calls.
     - **Property 5: Trash Reason Matches Group Type and Determination**
     - **Validates: Requirements 4.1, 4.2, 4.3, 4.4, 4.5, 4.6, 4.7**
     - Verify exact_duplicate groups only produce `exact_duplicate` reason; near_duplicate groups produce one of the VLM-specific reasons
@@ -81,7 +87,8 @@ Replace the existing `aiScreening` pipeline stage with a two-phase Smart Curatio
     - Create the `data/debug/` directory if it doesn't exist
     - _Requirements: 6.1, 6.2, 6.3, 6.4, 6.5_
 
-  - [ ]* 6.2 Write property test: Debug Report Completeness
+  - [x]* 6.2 Write property test: Debug Report Completeness
+      > 2026-11-19 (round41): written: `server/src/services/smartCuration/debugReportWriter.test.ts` (verified in an isolated copy; mutation checks caught).
     - **Property 7: Debug Report Completeness**
     - **Validates: Requirements 6.2, 6.3, 6.4**
     - Verify that for any set of decisions, the report contains exactly one entry per photo with all required fields
@@ -101,16 +108,19 @@ Replace the existing `aiScreening` pipeline stage with a two-phase Smart Curatio
     - _Requirements: 2.4, 3.3, 3.5, 4.8, 5.1, 5.2, 7.2, 7.4, 8.1, 8.3, 8.4, 8.5_
 
   - [ ]* 7.2 Write property test: Soft Delete Invariant
+      > 2026-11-19 (round41): not applicable to the live code path: as written. Live equivalent COVERED: aiReview.test.ts:49 (file_path unchanged), sceneDedup.test.ts:52, vlmClient.preservation.test.ts:380 (audit `round41-continuous/optional-tests/COVERAGE.md`). Left open; no test written for code nothing calls.
     - **Property 6: Soft Delete Invariant**
     - **Validates: Requirements 5.1, 5.2**
     - Verify that trashing only modifies status and trashed_reason, never file_path
 
   - [ ]* 7.3 Write property test: VLM Invoked Only for Near-Duplicate Groups
+      > 2026-11-19 (round41): not applicable to the live code path: engine-only (audit `round41-continuous/optional-tests/COVERAGE.md`). Left open; no test written for code nothing calls.
     - **Property 8: VLM Invoked Only for Near-Duplicate Groups with 2+ Members**
     - **Validates: Requirements 8.1, 8.3, 8.5**
     - Verify VLM is never called for singletons, ungrouped photos, or exact_duplicate groups
 
   - [ ]* 7.4 Write property test: Curation Processes Only Active Photos
+      > 2026-11-19 (round41): not applicable to the live code path: engine-only. Live equivalent: sceneDedup.test.ts:41 (audit `round41-continuous/optional-tests/COVERAGE.md`). Left open; no test written for code nothing calls.
     - **Property 9: Curation Processes Only Active Photos**
     - **Validates: Requirements 7.2**
     - Verify only photos with status='active' are processed and no other-status photos are modified
@@ -129,6 +139,7 @@ Replace the existing `aiScreening` pipeline stage with a two-phase Smart Curatio
     - _Requirements: 7.1, 7.3, 7.5_
 
   - [ ]* 9.2 Write unit tests for pipeline integration
+      > 2026-11-19 (round41): not applicable to the live code path: the `smartCuration` stage name survives in pipeline/types.ts:106 but nothing calls it (audit `round41-continuous/optional-tests/COVERAGE.md`). Left open; no test written for code nothing calls.
     - Test that smartCuration stage is called after write stage
     - Test that pipeline continues to analyze/optimize/thumbnail after smartCuration
     - Test that smartCuration failure does not block subsequent stages

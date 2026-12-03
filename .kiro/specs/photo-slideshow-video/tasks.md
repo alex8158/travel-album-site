@@ -20,7 +20,8 @@
     - Use `child_process.spawn` pattern consistent with existing `ffmpegCompiler.ts`
     - _Requirements: 3.1, 3.2, 3.3, 3.4, 3.5, 4.1, 4.2, 4.3, 4.4, 7.1, 7.2, 7.3_
 
-  - [ ]* 1.3 Write property test for photo order preservation
+  - [x]* 1.3 Write property test for photo order preservation
+      > 2026-11-19 (round41): covered by existing tests: slideshowGenerator.test.ts:75 "preserves photo order in inputs" (audit `round41-continuous/optional-tests/COVERAGE.md`).
     - **Property 1: Photo order preservation**
     - **Validates: Requirements 3.1**
 
@@ -28,11 +29,13 @@
     - **Property 2: Total duration equals photo count times 2 seconds**
     - **Validates: Requirements 3.2**
 
-  - [ ]* 1.5 Write property test for output resolution scaling and capping
+  - [x]* 1.5 Write property test for output resolution scaling and capping
+      > 2026-11-19 (round41): covered by existing tests: slideshowGenerator.test.ts:10-56 (audit `round41-continuous/optional-tests/COVERAGE.md`).
     - **Property 3: Output resolution scaling and capping**
     - **Validates: Requirements 3.4, 3.5**
 
-  - [ ]* 1.6 Write property test for audio duration matching
+  - [x]* 1.6 Write property test for audio duration matching
+      > 2026-11-19 (round41): covered by existing tests: slideshowGenerator.test.ts:124-141 (audit `round41-continuous/optional-tests/COVERAGE.md`).
     - **Property 4: Audio duration matches video duration**
     - **Validates: Requirements 4.2, 4.3**
 
@@ -58,7 +61,8 @@
     - Import and mount slideshow router at `/api/slideshow`
     - _Requirements: 2.3_
 
-  - [ ]* 2.4 Write unit tests for slideshow route validation logic
+  - [x]* 2.4 Write unit tests for slideshow route validation logic
+      > 2026-11-19 (round41): covered by existing tests: slideshow.test.ts:122 (< 2), :151/:163/:176 (invalid IDs), :141 (403), :188 (409) (audit `round41-continuous/optional-tests/COVERAGE.md`).
     - Test photo count validation (< 2 returns 400)
     - Test invalid photo ID detection
     - Test trip ownership check (403 for non-owner)

@@ -74,7 +74,8 @@ This plan implements six interconnected photo curation fixes in the travel album
     - Set `finalStatus = 'trashed'` if and only if `trashedReasons.length > 0`
     - _Requirements: 2.1, 2.2, 2.3, 2.4, 2.5, 2.6, 2.7, 2.8, 2.9_
 
-  - [ ]* 4.2 Write property test for result reducer completeness and ordering
+  - [x]* 4.2 Write property test for result reducer completeness and ordering
+      > 2026-11-19 (round41): written: `server/src/services/pipeline/resultReducer.test.ts` (verified in an isolated copy; mutation checks caught).
     - **Property 3: Result reducer completeness and ordering**
     - Generate arbitrary combinations of blur/overexposure/dedup/global_similarity
     - Verify trashedReasons contains exactly applicable reasons in priority order
@@ -145,7 +146,8 @@ This plan implements six interconnected photo curation fixes in the travel album
     - Add completion summary log per Constraint 7
     - _Requirements: 4.1, 4.7, 4.10, 4.11_
 
-  - [ ]* 7.4 Write property test for VLM status derivation
+  - [x]* 7.4 Write property test for VLM status derivation
+      > 2026-11-19 (round41): covered by existing tests: vlmStatus.test.ts:28-65 (all six states and priorities) (audit `round41-continuous/optional-tests/COVERAGE.md`).
     - **Property 7: VLM status derivation**
     - Generate arbitrary combinations of vlmEnabled, vlmAvailable, and VLMCallStats
     - Verify correct VLMStatus is derived following priority rules

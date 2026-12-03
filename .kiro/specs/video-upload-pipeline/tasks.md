@@ -21,7 +21,8 @@ Incrementally build the video upload pipeline: extend StorageProvider with multi
     - Implement part size logic: ≤10GB → 16–64MB range, >10GB → 128MB
     - _Requirements: R3-AC4_
 
-  - [ ]* 1.4 Write property test for `calculatePartSize` (Property 5)
+  - [x]* 1.4 Write property test for `calculatePartSize` (Property 5)
+      > 2026-11-19 (round41): written: `server/src/services/uploadUtils.test.ts` (verified in an isolated copy; mutation checks caught).
     - **Property 5: 分片大小计算在合法范围内**
     - Generate random file sizes, verify part size is within spec range
     - **Validates: R3-AC4**
@@ -150,7 +151,8 @@ Incrementally build the video upload pipeline: extend StorageProvider with multi
     - Generate random non-video extensions, verify 400 response
     - **Validates: R1-AC4**
 
-  - [ ]* 5.11 Write property test for uploadId mismatch rejection (Property 12)
+  - [x]* 5.11 Write property test for uploadId mismatch rejection (Property 12)
+      > 2026-11-19 (round41): written: `server/src/routes/uploadsUploadIdMismatch.test.ts` (verified in an isolated copy; mutation checks caught).
     - **Property 12: uploadId 不匹配时拒绝请求**
     - Generate mismatched uploadId pairs, verify 409 on presign/complete/abort
     - **Validates: R18-AC1, R18-AC2, R18-AC3, R18-AC4, R18-AC5**

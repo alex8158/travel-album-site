@@ -31,7 +31,8 @@
     - **Validates: Requirements 1.2, 1.3, 2.2**
     - 生成混合 status 的图片集，验证阶段输入过滤逻辑
 
-  - [ ]* 1.5 Write property test for reduce stage blur decision preservation
+  - [x]* 1.5 Write property test for reduce stage blur decision preservation
+      > 2026-11-19 (round41): written: `server/src/services/pipeline/resultReducer.test.ts` (blur decision passthrough) (verified in an isolated copy; mutation checks caught).
     - **Property 3: Reduce 阶段保持 blur trash 决策**
     - **Validates: Requirements 1.6**
     - 生成随机 contexts + dedupAssessment，验证 reduce() 输出
@@ -69,7 +70,8 @@
     - 单张失败不影响其他图片（错误隔离）
     - _Requirements: 2.2, 2.6, 2.7, 4.2, 4.3_
 
-  - [ ]* 3.5 Write property test for AdjustmentParams parsing and validation
+  - [x]* 3.5 Write property test for AdjustmentParams parsing and validation
+      > 2026-11-19 (round41): covered by existing tests: aiImageOptimizer.test.ts:5-144. Note: Mismatch: the design says every field is in [0,2], but the code clamps brightness to [0.8,1.15], contrast to [0.8,1.2] and temperature to [-1,1]. The tests follow the code. (audit `round41-continuous/optional-tests/COVERAGE.md`).
     - **Property 4: AdjustmentParams 解析与校验的完整性**
     - **Validates: Requirements 2.4, 3.1, 3.2, 3.3, 3.5**
     - 使用 fast-check 生成随机 JSON 字符串（含各种格式），验证解析结果始终符合 schema
@@ -84,7 +86,8 @@
     - **Validates: Requirements 2.7, 4.3**
     - 生成随机图片批次（部分模拟失败），验证错误隔离
 
-  - [ ]* 3.8 Write property test for JSON extraction robustness
+  - [x]* 3.8 Write property test for JSON extraction robustness
+      > 2026-11-19 (round41): covered by existing tests: aiImageOptimizer.test.ts:84-144 (audit `round41-continuous/optional-tests/COVERAGE.md`).
     - **Property 8: JSON 提取的鲁棒性**
     - **Validates: Requirements 3.3, 3.4**
     - 生成随机文本包裹的 JSON，验证提取逻辑
@@ -113,7 +116,8 @@
     - 添加无效环境变量值的警告日志（当值不是有效数字或超出 [0, 1] 范围时）
     - _Requirements: 5.1, 5.2, 5.3_
 
-  - [ ]* 6.2 Write property test for DINOv2 threshold parsing
+  - [x]* 6.2 Write property test for DINOv2 threshold parsing
+      > 2026-11-19 (round41): covered by existing tests: dedupThresholds.test.ts:15-72. Note: Mismatch: spec says default 0.90; code (dedupThresholds.ts:135) and test (:15) use 0.82 (audit `round41-continuous/optional-tests/COVERAGE.md`).
     - **Property 7: DINOv2 阈值解析正确性**
     - **Validates: Requirements 5.1, 5.2, 5.3**
     - 使用 fast-check 生成随机环境变量值，验证阈值解析逻辑
@@ -140,7 +144,8 @@
     - 在日志中输出分组统计信息（总组数、最大组大小、未分组图片数）
     - _Requirements: 6.2, 6.5, 6.6_
 
-  - [ ]* 7.4 Write property test for similarity grouping batch assignment
+  - [x]* 7.4 Write property test for similarity grouping batch assignment
+      > 2026-11-19 (round41): covered by existing tests: aiImageScreener.test.ts:283, :305, :323, :348-440 (audit `round41-continuous/optional-tests/COVERAGE.md`).
     - **Property 9: 相似度预分组保证同组图片在同一批次**
     - **Validates: Requirements 6.1, 6.2**
     - 生成随机图片集合及相似度矩阵，验证同组图片在同一批次

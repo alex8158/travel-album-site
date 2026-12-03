@@ -63,7 +63,8 @@ Implementation proceeds bottom-up: backend API → client API functions → fron
     >
     > 仅由代码举证、无专门测试断言的验收项：输出目录 `uploads/:tripId/tier-slideshow/{category}/`（`my.ts` 的 `path.join(uploadsBase, tripId, 'tier-slideshow', category)`）。测试因 mock 掉 `generateSlideshow` 只断言了该路径末段的 category 与对外 URL 前缀 `/api/trips/:id/tier-slideshow/{category}/`，未断言文件系统前缀。
 
-  - [ ]* 1.5 Write property tests for tier management endpoints
+  - [x]* 1.5 Write property tests for tier management endpoints
+      > 2026-11-19 (round41): covered by existing tests: P1: my.test.ts:581, :610. P3: :305, :331, :1015, :1030. P4: :185, :212, :231, :252. Note: example-based (audit `round41-continuous/optional-tests/COVERAGE.md`).
     - **Property 1: Remove clears tier flag**
     - **Property 3: Add enforces subset invariant**
     - **Property 4: Quotas are advisory (not enforced)**
@@ -77,7 +78,8 @@ Implementation proceeds bottom-up: backend API → client API functions → fron
     - Return `{ photos: TierPhotoItem[] }`
     - _Requirements: 6.3, 6.5_
 
-  - [ ]* 2.2 Write property test for public highlight query
+  - [x]* 2.2 Write property test for public highlight query
+      > 2026-11-19 (round41): covered by existing tests: my.test.ts:1110-1313 ("Property 6: …"); visibility: highlights.test.ts:149-290 (audit `round41-continuous/optional-tests/COVERAGE.md`).
     - **Property 6: Public highlight query returns all active highlights**
     - **Validates: Requirements 6.3**
 
@@ -102,7 +104,8 @@ Implementation proceeds bottom-up: backend API → client API functions → fron
     > 不得为制造调用点而新增人工入口。`clearHighlightWithCascade()` 目前**完全没有单元测试**，
     > 这是已登记的测试缺口（任务 3.2 仍为 `[ ]*`），非本任务验收项。
 
-  - [ ]* 3.2 Write property tests for cascade behavior
+  - [x]* 3.2 Write property tests for cascade behavior
+      > 2026-11-19 (round41): covered by existing tests: P7: my.test.ts:902. P8: highlightService.test.ts:134 "Property 8: clears is_highlight AND is_highlight_tier" (audit `round41-continuous/optional-tests/COVERAGE.md`).
     - **Property 7: Trash cascades tier flag**
     - **Property 8: Highlight removal cascades tier flag**
     - **Validates: Requirements 10.2, 10.3**

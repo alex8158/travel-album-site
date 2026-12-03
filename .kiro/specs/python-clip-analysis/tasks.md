@@ -137,14 +137,17 @@
     - 生成随机 (blur_score, threshold) 对，验证 blur_score < threshold → blurry，>= threshold → clear
     - **Validates: Requirements 3.4**
   - [ ]* 8.3 Python 属性测试：去重分组正确性
+      > 2026-11-19 (round41): not applicable to the live code path: `find_duplicate_groups` :597 is used only by `cmd_dedup` (:861); Node `dedupImages` (pythonAnalyzer.ts:372) has no caller (audit `round41-continuous/optional-tests/COVERAGE.md`). Left open; no test written for code nothing calls.
     - **Property 5: 去重分组正确性（连通分量）**
     - 生成随机 embedding 矩阵和阈值，验证相似图片落在同一连通分量
     - **Validates: Requirements 4.3**
   - [ ]* 8.4 Python 属性测试：去重保留优先级
+      > 2026-11-19 (round41): not applicable to the live code path: `select_best_to_keep` :682, same path (audit `round41-continuous/optional-tests/COVERAGE.md`). Left open; no test written for code nothing calls.
     - **Property 6: 去重保留优先级**
     - 生成随机元数据（blur_score, width, height, file_size），验证保留选择正确
     - **Validates: Requirements 4.5**
   - [ ]* 8.5 Node.js 属性测试：softmax 归一化有效性
+      > 2026-11-19 (round41): not applicable to the live code path: grep `softmax` in server/src → 0; softmax runs only in Python (audit `round41-continuous/optional-tests/COVERAGE.md`). Left open; no test written for code nothing calls.
     - 使用 vitest + fast-check
     - **Property 1: Softmax 归一化输出有效概率分布**
     - 生成随机 4 维 raw scores，验证 softmax 输出 sum≈1 且 all>=0
@@ -158,6 +161,7 @@
     - 生成随机 (blur_score, threshold) 对，验证分类一致性
     - **Validates: Requirements 3.4**
   - [ ]* 8.8 Node.js 属性测试：去重保留优先级
+      > 2026-11-19 (round41): not applicable to the live code path: `dedupImages` has no caller (audit `round41-continuous/optional-tests/COVERAGE.md`). Left open; no test written for code nothing calls.
     - **Property 6: 去重保留优先级**
     - 生成随机重复组元数据，验证保留选择
     - **Validates: Requirements 4.5**

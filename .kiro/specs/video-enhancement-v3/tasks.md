@@ -21,26 +21,30 @@
     - 实现 `MemorySummary` 输出（峰值 RSS、各阶段平均 RSS、GC 触发次数、跳过视频列表）
     - _Requirements: 1.1, 1.2, 1.3, 1.4, 1.5, 1.6, 1.7, 1.8, 1.9, 1.10, 2.1, 2.2, 2.3, 2.4, 2.5, 2.6, 2.7, 2.8, 2.9, 2.10_
 
-  - [ ]* 1.2 Property test: 内存压力等级计算正确性
+  - [x]* 1.2 Property test: 内存压力等级计算正确性
+      > 2026-11-19 (round41): covered by existing tests: memoryManager.test.ts:98-118. Note: example-based (audit `round41-continuous/optional-tests/COVERAGE.md`).
     - **Property 1: 内存压力等级计算正确性**
     - 使用 `fc.float({min:0, max:100000})` 生成 RSS 值
     - 使用 `fc.record` 生成有效配置参数（memoryLimitMB, warningRatio, criticalRatio）
     - 验证计算结果严格匹配阈值规则
     - **Validates: Requirements 1.2, 1.3, 1.4, 1.5**
 
-  - [ ]* 1.3 Property test: 环境变量配置解析健壮性
+  - [x]* 1.3 Property test: 环境变量配置解析健壮性
+      > 2026-11-19 (round41): covered by existing tests: memoryManager.test.ts:20-76 (audit `round41-continuous/optional-tests/COVERAGE.md`).
     - **Property 2: 环境变量配置解析健壮性**
     - 使用 `fc.string()` / `fc.float()` / `fc.integer()` 生成任意环境变量输入
     - 验证返回值始终在有效范围内，无效输入回退到默认值
     - **Validates: Requirements 1.6, 1.7, 1.8, 1.9**
 
-  - [ ]* 1.4 Property test: 降级策略映射一致性
+  - [x]* 1.4 Property test: 降级策略映射一致性
+      > 2026-11-19 (round41): covered by existing tests: memoryManager.test.ts:262-276 (audit `round41-continuous/optional-tests/COVERAGE.md`).
     - **Property 3: 降级策略映射一致性**
     - 使用 `fc.constantFrom('normal', 'warning', 'critical')` 生成压力等级
     - 验证各等级对应的帧采样数和最大并发数严格匹配策略表
     - **Validates: Requirements 2.1, 2.2, 2.3**
 
-  - [ ]* 1.5 Property test: 内存压力等级防抖
+  - [x]* 1.5 Property test: 内存压力等级防抖
+      > 2026-11-19 (round41): covered by existing tests: memoryManager.test.ts:200, :221 (audit `round41-continuous/optional-tests/COVERAGE.md`).
     - **Property 14: 内存压力等级防抖**
     - 使用 `fc.array(fc.float())` 生成短时间 RSS 序列
     - 验证波动不足 5 秒时级别不切换
@@ -56,14 +60,16 @@
     - 环境变量 `VIDEO_MAX_CONCURRENT_SEGMENTS` 解析（默认 3，范围 1-16）
     - _Requirements: 4.1, 4.2, 4.3, 4.4, 4.5, 4.6_
 
-  - [ ]* 2.2 Property test: 信号量并发不变量
+  - [x]* 2.2 Property test: 信号量并发不变量
+      > 2026-11-19 (round41): covered by existing tests: concurrencyController.test.ts:35, :123 (audit `round41-continuous/optional-tests/COVERAGE.md`).
     - **Property 4: 信号量并发不变量**
     - 使用 `fc.integer({min:1, max:16})` 生成 maxConcurrency
     - 使用 `fc.integer({min:1, max:100})` 生成并发请求数
     - 验证任意时刻已获得信号量的任务数 ≤ maxConcurrency
     - **Validates: Requirements 4.2, 4.3, 4.4, 4.5**
 
-  - [ ]* 2.3 Property test: 信号量 FIFO 顺序保证
+  - [x]* 2.3 Property test: 信号量 FIFO 顺序保证
+      > 2026-11-19 (round41): covered by existing tests: concurrencyController.test.ts:53 (audit `round41-continuous/optional-tests/COVERAGE.md`).
     - **Property 5: 信号量 FIFO 顺序保证**
     - 使用 `fc.array(fc.nat())` 生成请求序列
     - 验证等待中的请求按提交顺序获得执行机会
@@ -84,7 +90,8 @@
     - 实现删除失败时记录警告但仍返回成功的逻辑
     - _Requirements: 3.1, 3.2, 3.3, 3.4, 3.5, 3.6, 3.7, 3.8, 5.5, 5.6, 5.7_
 
-  - [ ]* 4.2 编写 StreamProcessor 单元测试
+  - [x]* 4.2 编写 StreamProcessor 单元测试
+      > 2026-11-19 (round41): covered by existing tests: streamProcessor.test.ts:76-259; streamProcessor.race.test.ts:78-226 (audit `round41-continuous/optional-tests/COVERAGE.md`).
     - 测试正常流式传输和临时文件删除
     - 测试超时场景
     - 测试文件不存在的错误处理
@@ -103,7 +110,8 @@
     - 添加环境变量解析：`VIDEO_NEAR_BLACK_THRESHOLD`、`VIDEO_NEAR_BLACK_RATIO`
     - _Requirements: 6.1, 6.2, 6.3, 6.4, 6.5, 6.6_
 
-  - [ ]* 5.2 Property test: 近黑帧分类正确性
+  - [x]* 5.2 Property test: 近黑帧分类正确性
+      > 2026-11-19 (round41): covered by existing tests: blackFrameDetector.test.ts:185-254 (fast-check), :270-351; exclusion from versions: multiVersionGenerator.test.ts:870 (audit `round41-continuous/optional-tests/COVERAGE.md`).
     - **Property 6: 近黑帧分类正确性**
     - 使用 `fc.array(fc.integer({min:0, max:255}))` 生成帧亮度值数组
     - 生成有效阈值参数（blackThreshold < nearBlackThreshold）
@@ -128,7 +136,8 @@
     - 实现帧提取失败时跳过该帧继续分析的容错逻辑
     - _Requirements: 7.1, 7.2, 7.3, 7.4, 7.5, 7.6, 7.7_
 
-  - [ ]* 6.2 Property test: 废片分类优先级正确性
+  - [x]* 6.2 Property test: 废片分类优先级正确性
+      > 2026-11-19 (round41): covered by existing tests: junkClipDetector.test.ts:202-253 (fast-check), :673-711 (audit `round41-continuous/optional-tests/COVERAGE.md`).
     - **Property 7: 废片分类优先级正确性**
     - 使用 `fc.record({duration, motionMagnitude, pitchAngle, hasAccidentalPattern, occlusionRatio})` 生成片段特征
     - 验证当多个条件同时满足时，返回优先级最高的 reason
@@ -148,7 +157,8 @@
     - 确保不将音频文件内容读入 Node.js Buffer
     - _Requirements: 8.1, 8.2, 8.3, 8.4, 8.5, 8.6_
 
-  - [ ]* 8.2 编写 AudioNormalizer 单元测试
+  - [x]* 8.2 编写 AudioNormalizer 单元测试
+      > 2026-11-19 (round41): covered by existing tests: audioNormalizer.test.ts:839-1233 (serial, RSS, FD release) (audit `round41-continuous/optional-tests/COVERAGE.md`).
     - 测试串行执行保证（并发调用不会产生多个子进程）
     - 测试子进程 RSS 监控和警告日志
     - 测试文件描述符释放
@@ -168,39 +178,45 @@
     - 扩展 `VersionResult` 接口：新增 `status` 和 `skipReason` 字段
     - _Requirements: 9.1, 9.2, 9.3, 9.4, 9.5, 9.6, 9.7, 9.8, 9.9_
 
-  - [ ]* 9.2 Property test: Highlight 版本质量优先选择
+  - [x]* 9.2 Property test: Highlight 版本质量优先选择
+      > 2026-11-19 (round41): covered by existing tests: multiVersionGenerator.test.ts:28-114 (audit `round41-continuous/optional-tests/COVERAGE.md`).
     - **Property 8: Highlight 版本质量优先选择**
     - 使用 `fc.array(fc.record({score, duration, startTime}))` 生成片段列表
     - 验证选中片段的 overallScore ≥ 所有未选中片段的 overallScore
     - 验证累计时长 ≤ targetDuration × 1.1
     - **Validates: Requirements 9.3**
 
-  - [ ]* 9.3 Property test: Summary 版本均衡选择
+  - [x]* 9.3 Property test: Summary 版本均衡选择
+      > 2026-11-19 (round41): covered by existing tests: multiVersionGenerator.test.ts:159, :186 (audit `round41-continuous/optional-tests/COVERAGE.md`).
     - **Property 9: Summary 版本均衡选择**
     - 使用 `fc.array(fc.record({score, duration, startTime}))` 生成覆盖多时间区间的片段
     - 验证每个时间段至少贡献 1 个片段
     - 验证每段选择的是该段内 overallScore 最高的片段
     - **Validates: Requirements 9.4**
 
-  - [ ]* 9.4 Property test: Extended 版本完整选择
+  - [x]* 9.4 Property test: Extended 版本完整选择
+      > 2026-11-19 (round41): covered by existing tests: multiVersionGenerator.test.ts:317-402 (audit `round41-continuous/optional-tests/COVERAGE.md`).
     - **Property 10: Extended 版本完整选择**
     - 使用 `fc.array(fc.record({score, isJunk, isBlack}))` 生成片段列表
     - 验证结果等于所有 overallScore ≥ 30 的非废片/非黑帧片段集合
     - **Validates: Requirements 9.5**
 
-  - [ ]* 9.5 Property test: 版本输出时间顺序保持
+  - [x]* 9.5 Property test: 版本输出时间顺序保持
+      > 2026-11-19 (round41): covered by existing tests: multiVersionGenerator.test.ts:752-807 (audit `round41-continuous/optional-tests/COVERAGE.md`).
     - **Property 11: 版本输出时间顺序保持**
     - 复用 Property 8/9/10 的输出结果
     - 验证选中片段按 startTime 严格非递减排序
     - **Validates: Requirements 9.6**
 
-  - [ ]* 9.6 Property test: 版本输出时长约束
+  - [x]* 9.6 Property test: 版本输出时长约束
+      > 2026-11-19 (round41): covered by existing tests: multiVersionGenerator.test.ts:1047, :1063. Note: example-based (audit `round41-continuous/optional-tests/COVERAGE.md`).
     - **Property 12: 版本输出时长约束**
     - 使用 `fc.array(fc.record({duration}))` 生成充足片段
     - 验证输出时长在 [targetDuration × 0.8, targetDuration] 范围内
     - **Validates: Requirements 9.9**
 
-  - [ ]* 9.7 Property test: 版本跳过逻辑
+  - [x]* 9.7 Property test: 版本跳过逻辑
+      > 2026-11-19 (round41): covered by existing tests: multiVersionGenerator.test.ts:584-620, :1001-1026 (audit `round41-continuous/optional-tests/COVERAGE.md`).
     - **Property 13: 版本跳过逻辑**
     - 使用 `fc.float({min:0})` 生成 sourceDuration 和 targetDuration
     - 验证 sourceDuration < targetDuration 时版本被跳过
@@ -222,7 +238,8 @@
     - 实现所有版本完成后删除共享临时片段文件
     - _Requirements: 10.1, 10.2, 10.3, 10.4, 10.5, 10.6, 10.7, 10.8_
 
-  - [ ]* 11.2 编写多版本生成内存优化集成测试
+  - [x]* 11.2 编写多版本生成内存优化集成测试
+      > 2026-11-19 (round41): covered by existing tests: multiVersionGenerator.memory.test.ts:219-608 (audit `round41-continuous/optional-tests/COVERAGE.md`).
     - 测试串行生成顺序
     - 测试 critical 时暂停等待和超时跳过
     - 测试临时文件清理（成功和失败场景）

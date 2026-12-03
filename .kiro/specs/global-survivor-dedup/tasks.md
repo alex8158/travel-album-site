@@ -46,32 +46,38 @@ Add a post-VLM embedding-based deduplication stage to `runHighlightEvaluation`. 
   - Ensure all tests pass, ask the user if questions arise.
 
 - [ ] 4. Write unit tests for `survivorDedup.ts`
-  - [ ]* 4.1 Write property test for pair classification (Property 2: Threshold-Based Pair Classification)
+  - [x]* 4.1 Write property test for pair classification (Property 2: Threshold-Based Pair Classification)
+      > 2026-11-19 (round41): written: `server/src/services/smartCuration/survivorDedup.test.ts` (verified in an isolated copy; mutation checks caught).
     - **Property 2: Threshold-Based Pair Classification**
     - For any two photos with valid embeddings: similarity >= 0.88 → confirmed-eligible; [0.82, 0.88) → gray-zone; < 0.82 → not eligible
     - **Validates: Requirements 3.1, 4.1**
 
-  - [ ]* 4.2 Write property test for temporal gate (Property 3: Gray-Zone Temporal Gate)
+  - [x]* 4.2 Write property test for temporal gate (Property 3: Gray-Zone Temporal Gate)
+      > 2026-11-19 (round41): written: `server/src/services/smartCuration/survivorDedup.test.ts` (verified in an isolated copy; mutation checks caught).
     - **Property 3: Gray-Zone Temporal Gate**
     - For any gray-zone pair: eligible iff |createdAt_i - createdAt_j| <= 30 seconds
     - **Validates: Requirements 4.2, 4.3**
 
-  - [ ]* 4.3 Write property test for keeper selection (Property 4: Keeper Selection by Quality)
+  - [x]* 4.3 Write property test for keeper selection (Property 4: Keeper Selection by Quality)
+      > 2026-11-19 (round41): written: `server/src/services/smartCuration/survivorDedup.test.ts` (verified in an isolated copy; mutation checks caught).
     - **Property 4: Keeper Selection by Quality**
     - For any eligible cluster, the photo with highest composite score survives; all others are trashed
     - **Validates: Requirements 3.2, 4.4, 5.1, 8.2**
 
-  - [ ]* 4.4 Write property test for tie-breaking (Property 5: Tie-Breaking by Earliest Timestamp)
+  - [x]* 4.4 Write property test for tie-breaking (Property 5: Tie-Breaking by Earliest Timestamp)
+      > 2026-11-19 (round41): written: `server/src/services/smartCuration/survivorDedup.test.ts` (verified in an isolated copy; mutation checks caught).
     - **Property 5: Tie-Breaking by Earliest Timestamp**
     - When two photos have identical quality scores, the one with earlier `created_at` is kept
     - **Validates: Requirements 5.3**
 
-  - [ ]* 4.5 Write property test for cluster transitive closure (Property 8: Cluster Transitive Closure)
+  - [x]* 4.5 Write property test for cluster transitive closure (Property 8: Cluster Transitive Closure)
+      > 2026-11-19 (round41): written: `server/src/services/smartCuration/survivorDedup.test.ts` (verified in an isolated copy; mutation checks caught).
     - **Property 8: Cluster Transitive Closure**
     - Connected eligible pairs form a single cluster resolved together with exactly one keeper
     - **Validates: Requirements 8.1, 8.3**
 
-  - [ ]* 4.6 Write unit tests for edge cases and early exits
+  - [x]* 4.6 Write unit tests for edge cases and early exits
+      > 2026-11-19 (round41): written: `server/src/services/smartCuration/survivorDedup.test.ts` (verified in an isolated copy; mutation checks caught).
     - Test: 0 survivors → immediate return with count 0
     - Test: 1 survivor → immediate return with count 0
     - Test: all null embeddings → no pairs found, count 0

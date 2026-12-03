@@ -497,6 +497,17 @@ Registered 2026-11-19 (round41). Not fixed: needs a decision.
 * Effect: the music picker shows no system tracks on a fresh install; user-uploaded tracks are unaffected.
 * Options (each changes data or schema, so not done without approval): (1) create a disabled `system` user row at start-up (it would appear in the admin user list unless filtered); (2) drop or relax the foreign key (schema change); (3) save the file only after a successful insert, which stops the orphans but still seeds nothing. Existing orphan files would need a separate, approved clean-up.
 
+## 12l. Highlight-tier batches can be smaller than the required 10 photos
+
+Registered 2026-11-19 (round41, found while writing the optional test highlight-tier 2.7). Not changed: the code and the spec disagree, and the code is the implementation truth until you decide.
+
+* highlight-tier Requirement 4.1/4.2 and Property 4: every tier VLM batch has 10–15 photos (one batch when a category has fewer than 10).
+* `createTierBatches` (`server/src/services/highlightTierSelector.ts`) uses `ceil(n / 12)` batches of `ceil(n / k)` photos. For 128 of the counts 16–215 one batch has fewer than 10: 16 → 8 + 8, 25 → 9 + 9 + 7, 37 → 10 + 10 + 10 + 7. The upper bound 15 always holds and every candidate is sent once, in order.
+* 16–19 candidates cannot be split into batches of 10–15 at all, so the requirement needs an exception there whatever the code does.
+* Possible fix (not made; it changes how many photos each VLM call sees in the AI curation stage): `ceil(n / 15)` batches with sizes as equal as possible. Checked offline for n = 16–2000: only 16–19 fall outside 10–15.
+* Effect today: some tier VLM calls see 7–9 photos instead of at least 10. No error; tier quality impact not evaluated.
+* Test: `services/highlightTierSelector.batches.test.ts` asserts what holds and pins the current counter-examples.
+
 ## 13. What Agents Should Update Here
 
 Agents should update this file when they discover:

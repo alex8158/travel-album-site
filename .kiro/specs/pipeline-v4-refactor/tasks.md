@@ -126,7 +126,8 @@ Refactor the image processing pipeline from "algorithm services write DB directl
   - Ensure all tests pass, ask the user if questions arise.
 
 - [ ] 11. Tests
-  - [ ]* 11.1 Write property tests for ResultReducer (`server/src/services/pipeline/resultReducer.test.ts`)
+  - [x]* 11.1 Write property tests for ResultReducer (`server/src/services/pipeline/resultReducer.test.ts`)
+      > 2026-11-19 (round41): written: `server/src/services/pipeline/resultReducer.test.ts` (verified in an isolated copy; mutation checks caught).
     - **Property 3: Reducer completeness** — generate random null/non-null assessment combos, verify one decision per context with valid fields
     - **Property 4: Fallback chain in stages** — mock runClassifyStage with Python failure, verify Rekognition attempted then fallback
     - **Property 5: Blur fallback chain in stages** — mock runBlurStage with Python failure, verify Node.js attempted then suspect

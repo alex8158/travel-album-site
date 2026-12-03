@@ -20,11 +20,13 @@ Five surgical fixes to the image processing pipeline, each targeting a specific 
     - **Validates: Requirements 1.1, 1.2, 1.3**
 
   - [ ]* 1.3 Write unit test verifying suspect status handling in applyPythonAnalyzeResults
+      > 2026-11-19 (round41): not applicable to the live code path: `applyPythonAnalyzeResults`: 0 hits in server/src. The logic now lives in `applyBlurTrash` (runTripProcessingPipeline.ts:387-390) (audit `round41-continuous/optional-tests/COVERAGE.md`). Left open; no test written for code nothing calls.
     - Verify that `applyPythonAnalyzeResults` treats `'suspect'` the same as `'clear'` — image stays active with blur score and status recorded
     - Test file: `server/src/routes/process.test.ts`
     - _Requirements: 1.4_
 
   - [ ]* 1.4 Write property test for only-blurry-trashed invariant (Property 2)
+      > 2026-11-19 (round41): not applicable to the live code path: same as 1.3 (audit `round41-continuous/optional-tests/COVERAGE.md`). Left open; no test written for code nothing calls.
     - **Property 2: Only blurry images are trashed by applyPythonAnalyzeResults**
     - Use fast-check to generate random `PythonAnalyzeResult` arrays with mixed blur statuses
     - Assert only results with `blurStatus = 'blurry'` cause trashing
@@ -39,21 +41,24 @@ Five surgical fixes to the image processing pipeline, each targeting a specific 
     - Handle re-download when cached file becomes inaccessible
     - _Requirements: 5.1, 5.2, 5.3, 5.4, 5.6_
 
-  - [ ]* 2.2 Write property test for download-once guarantee (Property 6)
+  - [x]* 2.2 Write property test for download-once guarantee (Property 6)
+      > 2026-11-19 (round41): written: `server/src/helpers/tempPathCache.test.ts` (verified in an isolated copy; mutation checks caught).
     - **Property 6: TempPathCache download-once guarantee with re-download on disappearance**
     - Use fast-check to generate random sequences of `get()` calls with random paths
     - Mock `downloadToTemp` and assert it's called exactly once per unique path unless file disappears
     - Test file: `server/src/helpers/tempPathCache.test.ts`
     - **Validates: Requirements 5.2, 5.3, 5.6**
 
-  - [ ]* 2.3 Write property test for cleanup completeness (Property 7)
+  - [x]* 2.3 Write property test for cleanup completeness (Property 7)
+      > 2026-11-19 (round41): written: `server/src/helpers/tempPathCache.test.ts` (verified in an isolated copy; mutation checks caught).
     - **Property 7: TempPathCache cleanup completeness**
     - Use fast-check to generate random sets of cached paths
     - Assert `cleanup()` removes all temp files and resets cache to empty
     - Test file: `server/src/helpers/tempPathCache.test.ts`
     - **Validates: Requirements 5.4**
 
-  - [ ]* 2.4 Write unit tests for TempPathCache edge cases
+  - [x]* 2.4 Write unit tests for TempPathCache edge cases
+      > 2026-11-19 (round41): written: `server/src/helpers/tempPathCache.test.ts` (verified in an isolated copy; mutation checks caught).
     - Test `get()` called twice with same path returns same result with single download
     - Test `cleanup()` with mix of local-provider paths (same as relative) and remote temp paths
     - Test re-download when cached file is deleted between calls
@@ -90,6 +95,7 @@ Five surgical fixes to the image processing pipeline, each targeting a specific 
     - _Requirements: 4.1, 4.2, 4.3, 4.4_
 
   - [ ]* 5.2 Write property test for active-over-trashed keeper priority (Property 5)
+      > 2026-11-19 (round41): not applicable to the live code path: rule lives in `runLayer3` (:458), called only by `hybridDeduplicate` (:574), which has no caller. The pipeline uses `assessDedup` → `runPureLayer3` (:1016), which has no such rule. Also, hybridDedupEngine.test.ts:309/:601 re-implement the logic instead of calling it (audit `round41-continuous/optional-tests/COVERAGE.md`). Left open; no test written for code nothing calls.
     - **Property 5: Active-over-trashed keeper priority**
     - Use fast-check to generate random duplicate groups with mixed active/trashed statuses and quality scores
     - Assert keeper is always active when any active image exists; highest-quality trashed when all trashed
@@ -97,6 +103,7 @@ Five surgical fixes to the image processing pipeline, each targeting a specific 
     - **Validates: Requirements 4.1, 4.2, 4.3, 4.4**
 
   - [ ]* 5.3 Write unit tests for Layer 3 keeper selection edge cases
+      > 2026-11-19 (round41): not applicable to the live code path: same as 5.2 (audit `round41-continuous/optional-tests/COVERAGE.md`). Left open; no test written for code nothing calls.
     - Test group with 1 active + 2 trashed → active is keeper
     - Test group with all trashed → highest quality is keeper
     - Test group with multiple active → highest quality active is keeper with tie-breakers

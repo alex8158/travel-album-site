@@ -18,7 +18,8 @@ Implement AI-powered photo highlight selection and similar group identification 
     - Implement `createBatches()` function with batch size 4-8, merging small trailing batches
     - _Requirements: 1.1_
 
-  - [ ]* 2.2 Write property test for batching (Property 1)
+  - [x]* 2.2 Write property test for batching (Property 1)
+      > 2026-11-19 (round41): written: `server/src/services/highlightService.batching.test.ts` (verified in an isolated copy; mutation checks caught).
     - **Property 1: Batching preserves all photos with valid batch sizes**
     - Generate random photo arrays (1-200 items), verify every batch has 4-8 photos and union equals original list
     - **Validates: Requirements 1.1**
@@ -39,7 +40,8 @@ Implement AI-powered photo highlight selection and similar group identification 
     - Track highlight selection ratio across batches (target 30-40%)
     - _Requirements: 2.2, 2.4_
 
-  - [ ]* 2.6 Write property test for reason truncation (Property 4)
+  - [x]* 2.6 Write property test for reason truncation (Property 4)
+      > 2026-11-19 (round41): written: `server/src/services/highlightService.batching.test.ts` (verified in an isolated copy; mutation checks caught).
     - **Property 4: Reason field length invariant**
     - Generate random strings (0-500 chars), verify truncation to exactly 100 characters
     - **Validates: Requirements 2.4**

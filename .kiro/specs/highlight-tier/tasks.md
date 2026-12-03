@@ -51,6 +51,7 @@ Implement a second curation pass that selects the absolute best photos per categ
     - _Requirements: 2.3, 2.4_
 
   - [ ]* 2.7 Write property tests for `createTierBatches` (batch size bounds)
+      > 2026-11-19 (round41): partly written in `server/src/services/highlightTierSelector.batches.test.ts` (completeness, order, upper bound 15). The lower bound 10 of Property 4 does not hold in the code for 128 of the counts 16–215 (e.g. 16 → 8 + 8, 25 → 9 + 9 + 7); 16–19 cannot meet it at all. Mismatch registered as known-issues 12l; open until the rule or the code is decided.
     - **Property 4: Batch Size Bounds**
     - **Validates: Requirements 4.1, 4.2**
 
@@ -84,7 +85,8 @@ Implement a second curation pass that selects the absolute best photos per categ
     - **Property 2: Subset Invariant (Database Level)**
     - **Validates: Requirements 2.4**
 
-  - [ ]* 4.4 Write property test for trash cascade
+  - [x]* 4.4 Write property test for trash cascade
+      > 2026-11-19 (round41): covered by existing tests: my.test.ts:902 "B: trashing a tier photo clears is_highlight_tier but not is_highlight (… Property 7)" (audit `round41-continuous/optional-tests/COVERAGE.md`).
     - **Property 7: Trash Cascades Tier Flag**
     - **Validates: Requirements 9.2**
 
