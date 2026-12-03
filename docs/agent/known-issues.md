@@ -349,7 +349,7 @@ Still open:
 
 ## 12c. A killed test run can leave the `g29_test_block` trigger behind
 
-Registered 2026-11-05. Not fixed.
+Registered 2026-11-05. **Contained since `fef351f` (12i), checked 2026-11-19:** every test file opens its own new database (`per-file/<uuid>/travel-album.db`), so a trigger left behind stays in that one file's database. Check: file A creates the trigger and never drops it; file B, later in the same run and again in a new run with the same `TRAVEL_ALBUM_TEST_DB_PATH`, sees 0 triggers; A's database still holds it (evidence `round41-continuous/k12c/`). The check skips the drop instead of sending SIGKILL (the hang flag was itself removed by the 12i environment reset); the effect on later files is the same. The rule below now only matters for the one file that was interrupted. The text below is the original registration.
 
 ### Verified facts
 
@@ -367,7 +367,7 @@ After a killed or timed-out server test run, check for the trigger before trusti
 
 ## 12d. A cleanup error in G-27/G-29 tests skips `closeDb()` and mock restore
 
-Registered 2026-11-05. Not fixed. Read from the code; not reproduced.
+Registered 2026-11-05. **Fixed 2026-11-19 (round41):** both `afterEach` blocks call `cleanupTripTestData` inside `try` and restore mocks / close the database in `finally`. Fault injection (first cleanup call throws), counted per file: before the fix `clipsJobConflict` ran `closeDb` and `vi.restoreAllMocks` 6 of 7 times and `mediaWriteOwnership` ran `closeDb` 30 of 31 times; after the fix 7/7 and 31/31. Only the injected test fails in both versions; no cascade was seen even before the fix. Evidence `round41-continuous/k12d/`. The text below is the original registration.
 
 ### Verified facts
 

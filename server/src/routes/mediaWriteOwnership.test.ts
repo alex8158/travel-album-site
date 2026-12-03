@@ -192,8 +192,12 @@ describe('G-27 media processing write routes: owner/admin, active media only', (
   });
   afterEach(async () => {
     vi.restoreAllMocks();
-    await cleanupTripTestData(getDb(), [...createdTrips]);
-    closeDb();
+    // known-issues 12d: a cleanup error must not skip closeDb().
+    try {
+      await cleanupTripTestData(getDb(), [...createdTrips]);
+    } finally {
+      closeDb();
+    }
   });
 
   describe.each(ROUTES.map((r) => [r.name, r] as const))('%s', (_name, route) => {

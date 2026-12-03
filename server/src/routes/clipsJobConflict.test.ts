@@ -148,9 +148,13 @@ describe('G-29: per-trip job conflicts on POST /clips, /merge, /re-edit', () => 
     ctl.release();
     const db = getDb();
     db.exec('DROP TRIGGER IF EXISTS g29_test_block');
-    await cleanupTripTestData(db, [...createdTrips]);
-    vi.restoreAllMocks();
-    closeDb();
+    // known-issues 12d: a cleanup error must not skip the mock restore and closeDb().
+    try {
+      await cleanupTripTestData(db, [...createdTrips]);
+    } finally {
+      vi.restoreAllMocks();
+      closeDb();
+    }
   });
 
   for (const [first, second] of [['clips', 'clips'], ['merge', 'merge'], ['re-edit', 're-edit'], ['clips', 'merge']] as const) {
