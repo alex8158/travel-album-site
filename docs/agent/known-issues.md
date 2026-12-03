@@ -396,7 +396,7 @@ If that `UPDATE` throws, the async handler's promise is rejected with no handler
 
 ## 12f. Type errors in G-24 / G-27 test files: resolved; test files still not type-checked by default
 
-Registered 2026-11-05. **The three type errors in this batch are resolved.** The coverage gap below is **still open**.
+Registered 2026-11-05. **The three type errors in this batch are resolved.** **Update 2026-11-19 (round41): test files can now be type-checked** with `cd server && npx tsc -p tsconfig.tests.json` (vitest globals, es2022 for top-level await, no output). The first run found 286 errors: 274 in `my.test.ts` (it uses vitest globals without importing them; fixed by the globals types), 1 top-level `await` (fixed by es2022), and 10 type-only errors in 9 older test files (stale fakes and casts), fixed with type annotations only; no assertion or runtime change. Now exit 0; a probe with a type error in a test file is caught by this command and missed by `npx tsc --noEmit`. Server suite 1718/1718, build unchanged (no test files in `dist`). Not done: the command is not in CI and not an npm script (CI is configuration; say if it should be added). Evidence `round41-continuous/k12f/`. The section below describes the state before this update.
 
 ### Still open: the standard check does not cover tests
 

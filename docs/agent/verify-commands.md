@@ -12,6 +12,10 @@ Use this command to check TypeScript types without emitting files:
 
     cd server && npx tsc --noEmit
 
+That command skips `*.test.ts`. To type-check the server test files as well (known-issues 12f):
+
+    cd server && npx tsc -p tsconfig.tests.json
+
 ### Build
 
 Use this command to build the server:

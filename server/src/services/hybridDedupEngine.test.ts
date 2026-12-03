@@ -196,7 +196,7 @@ describe('Property Tests — hybridDedupEngine', () => {
               .filter(p => p.i !== p.j);
 
             // Simulate Layer0Result (no remainingIndices — all indices pass to Layer 1)
-            const result: Layer0Result = { confirmedPairs };
+            const result = { confirmedPairs } as Layer0Result;
 
             // Verify: all indices in confirmed pairs are within [0, n)
             for (const pair of result.confirmedPairs) {

@@ -1,0 +1,9 @@
+{
+  // Type-check for test files (known-issues 12f): `npx tsc -p tsconfig.tests.json`. tsconfig.json (build and the
+  // standard `npx tsc --noEmit`) excludes *.test.ts. Vitest globals are enabled in vitest.config.ts; es2022 allows
+  // the top-level await some test files use. No output is written.
+  "extends": "./tsconfig.json",
+  "compilerOptions": { "noEmit": true, "rootDir": ".", "module": "es2022", "types": ["vitest/globals", "node"] },
+  "include": ["src/**/*", "test-support/**/*", "vitest.config.ts"],
+  "exclude": ["node_modules", "dist"]
+}

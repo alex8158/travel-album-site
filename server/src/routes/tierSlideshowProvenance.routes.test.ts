@@ -531,7 +531,7 @@ describe('C2 tier slideshow provenance — HTTP exposure', () => {
         const listing = realReaddirSync(path.join(UPLOADS, trip, 'tier-slideshow', 'animal')).sort();
         const scrambled = fs.readdirSync(path.join(UPLOADS, trip, 'tier-slideshow', 'animal')) as string[];
         expect(scrambled.slice().sort()).toEqual(listing); // same names ...
-        const oracle = { ...bc9545aOracle(trip), landscape: published.url };
+        const oracle: Record<string, string> = { ...bc9545aOracle(trip), landscape: published.url };
         for (const token of [owner.token, tokens.admin]) {
           expect((await get(`/api/trips/${trip}/tier-photos`, token)).body.slideshowUrls).toEqual(oracle);
         }

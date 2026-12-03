@@ -622,7 +622,7 @@ describe('normalizeSegments', () => {
     const results = await promise;
 
     // Output directory should be created (via the default fs import)
-    expect(fs.default.mkdirSync).toHaveBeenCalledWith(outputDir, { recursive: true });
+    expect((fs as unknown as { default: typeof fs }).default.mkdirSync).toHaveBeenCalledWith(outputDir, { recursive: true });
 
     // Should return results for both segments
     expect(results).toHaveLength(2);
@@ -681,7 +681,7 @@ describe('normalizeSegments', () => {
     const results = await normalizeSegments([], '/output/normalized');
 
     expect(results).toHaveLength(0);
-    expect(fs.default.mkdirSync).toHaveBeenCalledWith('/output/normalized', { recursive: true });
+    expect((fs as unknown as { default: typeof fs }).default.mkdirSync).toHaveBeenCalledWith('/output/normalized', { recursive: true });
   });
 
   it('should pass options through to normalizeSegment', async () => {

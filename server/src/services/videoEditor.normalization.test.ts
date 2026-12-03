@@ -113,7 +113,7 @@ function makeAnalysis(segments: VideoSegment[], duration: number): VideoAnalysis
     codec: 'h264',
     bitrate: 5000000,
     hasAudio: true,
-  } as VideoAnalysisResult;
+  } as unknown as VideoAnalysisResult;
 }
 
 // ---------------------------------------------------------------------------

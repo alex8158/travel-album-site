@@ -673,7 +673,7 @@ describe('Property 5 — Segment Filtering Completeness', () => {
       fc.property(
         segmentsArb,
         fc.oneof(fc.constant(null), fc.integer({ min: 10, max: 300 })), // targetDuration (null or number)
-        (segments) => {
+        (segments, _targetDuration) => {
           // Generate random black frame and junk results for each segment
           const blackFrameResults = new Map<number, BlackFrameResult>();
           const junkResults = new Map<number, JunkClipResult>();

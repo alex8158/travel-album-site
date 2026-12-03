@@ -28,7 +28,7 @@ const mockFfmpegChain = {
   }),
 };
 
-const mockFfmpeg = vi.fn(() => {
+const mockFfmpeg = vi.fn((..._args: any[]) => {
   ffmpegOnHandlers = {};
   return mockFfmpegChain;
 });

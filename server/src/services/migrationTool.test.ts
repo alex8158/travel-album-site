@@ -30,7 +30,7 @@ function createMockProvider(
     async downloadToTemp(relativePath: string) {
       return `/tmp/${relativePath}`;
     },
-  };
+  } as unknown as StorageProvider; // partial fake: the migration tool uses only these methods
 }
 
 function createFailingSourceProvider(

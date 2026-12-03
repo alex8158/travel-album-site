@@ -822,7 +822,7 @@ describe('Property 9: Chronological Order Preservation', () => {
                 sampledFrameCount: 5,
                 blackFrameCount: 4,
                 thresholdUsed: 10,
-              });
+              } as BlackFrameResult);
             }
           }
 
