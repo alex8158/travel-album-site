@@ -2,6 +2,7 @@ import sharp from 'sharp';
 import ffmpeg from 'fluent-ffmpeg';
 import path from 'path';
 import fs from 'fs';
+import { randomUUID } from 'crypto';
 import { getTempDir } from '../helpers/tempDir';
 import { getDb } from '../database';
 import { getStorageProvider } from '../storage/factory';
@@ -26,8 +27,9 @@ export async function generateThumbnail(
   const thumbFilename = `${mediaId}_thumb.webp`;
   const thumbRelativePath = `${tripId}/thumbnails/${thumbFilename}`;
 
-  // Generate thumbnail to a temp file, then save via StorageProvider
-  const tempPath = path.join(getTempDir(), thumbFilename);
+  // Generate thumbnail to a temp file, then save via StorageProvider.
+  // The temp name is unique per call: other processes sharing TEMP_DIR may generate the same thumbnail (H-6).
+  const tempPath = path.join(getTempDir(), `${path.parse(thumbFilename).name}_${randomUUID()}.webp`);
   try {
     await sharp(imagePath, { failOn: 'none' })
       .rotate() // Auto-rotate based on EXIF orientation
@@ -61,9 +63,11 @@ export async function generateVideoThumbnail(
   const thumbRelativePath = outputKey ?? `${tripId}/thumbnails/${thumbFilename}`;
 
   // Extract first frame to a temp JPEG file
-  // Temp names follow the output name, so generations for different keys of one media do not collide.
-  const tempFramePath = path.join(getTempDir(), `${path.parse(thumbFilename).name}_frame.jpg`);
-  const tempThumbPath = path.join(getTempDir(), thumbFilename);
+  // Temp names are unique per call. They used to follow the output name only, so two processes sharing TEMP_DIR
+  // (pm2 workers, a second container) deleted or overwrote each other's frame and the request failed (H-6).
+  const tempBase = `${path.parse(thumbFilename).name}_${randomUUID()}`;
+  const tempFramePath = path.join(getTempDir(), `${tempBase}_frame.jpg`);
+  const tempThumbPath = path.join(getTempDir(), `${tempBase}.webp`);
 
   try {
     await new Promise<void>((resolve, reject) => {
