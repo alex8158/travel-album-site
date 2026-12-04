@@ -7,7 +7,7 @@
 ## 0. 先看这三点
 
 1. **不要直接运行 `deploy/update.sh`。** 它会把服务器代码重置到远端 `v2-smart-media` 分支，而远端这个分支现在还是旧版本 `7bf0cef`。`c207a8e` 目前只在 `acceptance/node24-4693af0-20261117` 分支上。下面第 4 节用手工命令部署 `c207a8e`。（如果你希望以后继续用 `update.sh`，需要先把 `v2-smart-media` 快进到 `c207a8e`，这一步要你批准后我再推。）
-2. **Node 版本。** 推荐 Node 24（CI 和 Docker 镜像都用它）。`setup.sh` 装的是 Node 18：`c207a8e` 在 Node 18 上本地存储模式能装能跑，但 S3 模式在 Node 18 上没测过，依赖会打印很多 `EBADENGINE` 警告。
+2. **Node 版本。** 推荐 Node 24（CI 和 Docker 镜像都用它）。`setup.sh` 装的是 Node 18（有的主机后来升到了 20）：`c207a8e` 在 Node 18 上本地存储模式能装能跑，但 S3 模式在 Node 18 上没测过，依赖会打印很多 `EBADENGINE` 警告。
 3. **先备份再更新。** 数据库只有一个文件目录 `server/data/`，更新前完整复制一份（第 2 节）。
 
 ## 1. 开始前确认
@@ -47,11 +47,16 @@ ls -la "$BK" "$BK/data"
 Amazon Linux 2023：
 
 ```bash
+pm2 stop travel-album                                # 先停服务（第 2 节已停可跳过）
 curl -fsSL https://rpm.nodesource.com/setup_24.x | sudo bash -
-sudo yum install -y nodejs gcc-c++ make python3      # better-sqlite3 在 Node 24 上要从源码编译，需要编译工具
+sudo dnf clean all && sudo dnf makecache
+sudo dnf upgrade -y nodejs                           # 已装旧版 nodejs 时，install 会提示 "already installed" 而不升级，要用 upgrade
+sudo dnf install -y gcc-c++ make python3             # better-sqlite3 在 Node 24 上要从源码编译，需要编译工具
 node -v                                              # 应为 v24.x
-npm install -g pm2                                   # 换 Node 后重新装 pm2
+npm install -g pm2 && pm2 update                     # 换 Node 后重新装 pm2，并让 pm2 守护进程改用新版 Node
 ```
+
+如果 `upgrade` 之后 `node -v` 仍是旧版本：先看 `dnf list --showduplicates nodejs` 里有没有 24.x。有的话执行 `sudo dnf remove -y nodejs && sudo dnf install -y nodejs`，然后重新 `npm install -g pm2`（删除 nodejs 会连同全局安装的 pm2 一起删掉；pm2 的进程列表在 `~/.pm2`，不受影响）。
 
 跳过这一节就继续用 Node 18（限制见第 0 节第 2 点）。
 
