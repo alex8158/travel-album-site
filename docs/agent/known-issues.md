@@ -508,6 +508,15 @@ Registered 2026-11-19 (round41, found while writing the optional test highlight-
 * Effect today: some tier VLM calls see 7–9 photos instead of at least 10. No error; tier quality impact not evaluated.
 * Test: `services/highlightTierSelector.batches.test.ts` asserts what holds and pins the current counter-examples.
 
+## 12m. Very slow multipart uploads to S3 can fail on expired part URLs
+
+Registered 2026-12-04 from a production upload (700 MB video, S3 mode, about 40 KB/s: 40 % after 2 hours). Code reading; the failure itself not yet observed. Not changed: upload flow (high risk, needs approval).
+
+* `VideoUploader.tsx` presigns parts in batches of 10 (`/parts/presign`), then uploads them with 4 workers. `S3StorageProvider.getPresignedPartUrl` signs for 3600 s.
+* Part size is 32 MB for files of 500 MB–1 GB (`calculatePartSize`). At ~10 KB/s per worker one part takes about 55 minutes, so parts 9 and 10 of a batch start about 110 minutes after their URLs were signed. S3 rejects requests that start after expiry (403); `uploadPartWithRetry` retries with the same URL, so the upload fails.
+* Completed parts are kept: the resume data in `localStorage` lets the page continue the upload with fresh URLs for the remaining parts.
+* Possible fixes (need approval): presign each batch of only `CONCURRENCY` parts, or presign right before each part; re-presign on 403 instead of retrying the same URL; optionally a longer expiry. User-side: compress videos to 1080p before upload; S3 Transfer Acceleration or a closer region for cross-border uploads.
+
 ## 13. What Agents Should Update Here
 
 Agents should update this file when they discover:
