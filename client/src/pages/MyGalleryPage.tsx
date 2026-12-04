@@ -77,6 +77,11 @@ export default function MyGalleryPage() {
   const [selectedVideoId, setSelectedVideoId] = useState<string | null>(null);
   const [editingMediaId, setEditingMediaId] = useState<string | null>(null);
   const [clipEditorVideoId, setClipEditorVideoId] = useState<string | null>(null);
+  // Bumped when a merge is published (G-28 "设为展示版本"): the thumbnail URL stays the same, so a query suffix makes
+  // the card load the new compiled-derived thumbnail.
+  const [thumbRevision, setThumbRevision] = useState<Record<string, number>>({});
+  const videoThumbSrc = (v: { id: string; thumbnailUrl?: string | null }): string =>
+    thumbRevision[v.id] ? `${v.thumbnailUrl}?rev=${thumbRevision[v.id]}` : (v.thumbnailUrl ?? '');
 
   // Compilation preview state
   const [showSegmentAdjuster, setShowSegmentAdjuster] = useState(false);
@@ -1625,7 +1630,7 @@ export default function MyGalleryPage() {
                   {video.thumbnailUrl ? (
                     <AuthorizedImage
                       loading="lazy"
-                      src={video.thumbnailUrl}
+                      src={videoThumbSrc(video)}
                       alt={video.originalFilename}
                       style={{ width: '100%', aspectRatio: '1', objectFit: 'cover', display: 'block' }}
                     />
@@ -1781,7 +1786,7 @@ export default function MyGalleryPage() {
                   {video.thumbnailUrl ? (
                     <AuthorizedImage
                       loading="lazy"
-                      src={video.thumbnailUrl}
+                      src={videoThumbSrc(video)}
                       alt={video.originalFilename}
                       style={{ width: '100%', aspectRatio: '1', objectFit: 'cover', display: 'block' }}
                     />
@@ -2151,6 +2156,11 @@ export default function MyGalleryPage() {
               mediaId={clipEditorVideoId}
               tripId={id!}
               onClose={() => setClipEditorVideoId(null)}
+              onPublished={() => {
+                const vid = clipEditorVideoId;
+                setThumbRevision((r) => ({ ...r, [vid]: (r[vid] ?? 0) + 1 }));
+                void fetchGallery();
+              }}
             />
           </div>
         </div>

@@ -54,3 +54,34 @@ export function verifyToken(token: string): JwtPayload {
   const decoded = jwt.verify(token, JWT_SECRET) as JwtPayload & jwt.JwtPayload;
   return { userId: decoded.userId, role: decoded.role };
 }
+
+// ---------------------------------------------------------------------------
+// Download tickets: a short-lived, single-resource credential for a plain browser download (an <a href>
+// navigation sends no Authorization header). Signed with a key derived from JWT_SECRET, so a ticket is never
+// accepted as a login token by verifyToken, and a login token is never accepted as a ticket.
+// ---------------------------------------------------------------------------
+const DOWNLOAD_TICKET_KEY = crypto.createHmac('sha256', JWT_SECRET).update('travel-album/download-ticket/v1').digest();
+export const DOWNLOAD_TICKET_TTL_SECONDS = 120;
+
+export interface DownloadTicket {
+  userId: string;
+  /** What the ticket opens, e.g. `merge:<mediaId>:<jobId>`. */
+  resource: string;
+}
+
+export function signDownloadTicket(ticket: DownloadTicket): string {
+  return jwt.sign({ uid: ticket.userId, res: ticket.resource, typ: 'download' }, DOWNLOAD_TICKET_KEY, {
+    expiresIn: DOWNLOAD_TICKET_TTL_SECONDS,
+    algorithm: 'HS256',
+  });
+}
+
+/** The ticket's user id when it is valid, unexpired and for exactly `resource`; otherwise null. */
+export function verifyDownloadTicket(token: string, resource: string): string | null {
+  try {
+    const d = jwt.verify(token, DOWNLOAD_TICKET_KEY, { algorithms: ['HS256'] }) as { uid?: unknown; res?: unknown; typ?: unknown };
+    return d.typ === 'download' && d.res === resource && typeof d.uid === 'string' ? d.uid : null;
+  } catch {
+    return null;
+  }
+}

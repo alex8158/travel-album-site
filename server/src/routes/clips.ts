@@ -1,5 +1,6 @@
 import { Router, Request, Response, NextFunction } from 'express';
 import fs from 'fs';
+import path from 'path';
 import { getDb } from '../database';
 import { authMiddleware, requireAuth } from '../middleware/auth';
 import { authorizeOwnerFileDownload, OWNER_FILE_NOT_FOUND_BODY, privateNoStore } from '../helpers/ownerFileDownload';
@@ -14,12 +15,14 @@ import { saveSegments } from '../helpers/videoSegmentStore';
 import { getStorageProvider } from '../storage/factory';
 import { JobProgressReporter } from '../services/jobProgressReporter';
 import { NEW_COMPILED_VERSION_SQL } from '../helpers/compiledThumbnail';
+import { removeTempCopyWhenDone } from '../helpers/tempDownloadCopy';
+import { signDownloadTicket, verifyDownloadTicket, DOWNLOAD_TICKET_TTL_SECONDS } from '../services/authService';
 
 const router = Router();
 
 /** Headers of a video download that must not survive on an error response sent instead of the file. */
 const VIDEO_DOWNLOAD_HEADERS = ['Content-Type', 'Content-Disposition', 'Content-Length', 'Content-Range', 'Accept-Ranges', 'ETag', 'Last-Modified'];
-/** Storage key of a ClipEditor merge result (G-28). One per merge job; never a media row's compiled_path. */
+/** Storage key of a ClipEditor merge result (G-28). One per merge job; a media row's compiled_path only after an explicit publish. */
 export function clipMergeKey(tripId: string, mediaId: string, jobId: string): string {
   return `${tripId}/merged/${mediaId}_clipmerge_${jobId}.mp4`;
 }
@@ -246,38 +249,80 @@ router.post(
 );
 
 // ---------------------------------------------------------------------------
-// GET /api/media/:mediaId/merge/:jobId/download — download a ClipEditor merge result (G-28)
+// ClipEditor merge results (G-28): download and "设为展示版本" (publish)
 // ---------------------------------------------------------------------------
+// A merge writes its own key and changes no row. Downloading it and publishing it are separate, explicit actions:
+//   GET  /:mediaId/merge/:jobId/download       the file (Authorization header, or a download ticket)
+//   POST /:mediaId/merge/:jobId/download-link  a short-lived ticket URL for a plain browser download
+//   POST /:mediaId/merge/:jobId/publish        make this merge the media's displayed (compiled) version
+
+type MergeResultLookup =
+  | { ok: true; tripId: string; originalFilename: string | null; key: string }
+  | { ok: false };
+
+/** The job must be a completed merge of this media's trip whose result is exactly this media's merge key. */
+function findMergeResult(mediaId: string, jobId: string): MergeResultLookup {
+  const db = getDb();
+  const media = db.prepare('SELECT trip_id, original_filename FROM media_items WHERE id = ?').get(mediaId) as
+    { trip_id: string; original_filename: string | null } | undefined;
+  const job = db.prepare('SELECT trip_id, status, result_json FROM processing_jobs WHERE id = ?').get(jobId) as
+    { trip_id: string; status: string; result_json: string | null } | undefined;
+  if (!media || !job) return { ok: false };
+  const key = clipMergeKey(media.trip_id, mediaId, jobId);
+  let resultKey: unknown = null;
+  try { resultKey = job.result_json ? (JSON.parse(job.result_json) as { mergedPath?: unknown }).mergedPath : null; } catch { resultKey = null; }
+  if (job.trip_id !== media.trip_id || job.status !== 'completed' || resultKey !== key) return { ok: false };
+  return { ok: true, tripId: media.trip_id, originalFilename: media.original_filename, key };
+}
+
+const NO_MERGE_RESULT_BODY = { error: { code: 'NO_MERGE_RESULT', message: '没有可下载的合并结果' } } as const;
+const mergeTicketResource = (mediaId: string, jobId: string) => `merge:${mediaId}:${jobId}`;
+
+/**
+ * A browser download (<a href>) carries no Authorization header, so the GET also accepts `?ticket=` issued by
+ * POST .../download-link. The ticket only names a user and this one merge result; the account is read again here
+ * exactly as authMiddleware does (G-2: active accounts only, role from the row), and the same owner/admin gate
+ * runs afterwards. A request with a valid Authorization header ignores the ticket.
+ */
+function mergeDownloadTicketAuth(req: Request, _res: Response, next: NextFunction): void {
+  const ticket = typeof req.query.ticket === 'string' ? req.query.ticket : '';
+  if (req.user || !ticket) return next();
+  const userId = verifyDownloadTicket(ticket, mergeTicketResource(req.params.mediaId as string, req.params.jobId as string));
+  if (!userId) return next();
+  const account = getDb().prepare('SELECT role, status FROM users WHERE id = ?').get(userId) as
+    { role: string; status: string } | undefined;
+  if (account && account.status === 'active') {
+    req.user = { userId, role: account.role === 'admin' ? 'admin' : 'regular' };
+  }
+  next();
+}
+
+// GET /api/media/:mediaId/merge/:jobId/download
 // Same gate as download-compiled (G-24, 需求 9 AC 24): owner/admin only, everyone else the same 404, decided
-// before any job or storage access. The job must be a completed merge of this media's trip whose result is
-// exactly this media's merge key.
+// before any job or storage access.
 router.get(
   '/:mediaId/merge/:jobId/download',
   authMiddleware,
+  mergeDownloadTicketAuth,
   privateNoStore,
   requireAuth,
   async (req: Request, res: Response, next: NextFunction) => {
     const mediaId = req.params.mediaId as string;
     const jobId = req.params.jobId as string;
-    const access = authorizeOwnerFileDownload(req, mediaId);
-    if (!access) return res.status(404).json(OWNER_FILE_NOT_FOUND_BODY);
-    const media = getDb().prepare('SELECT trip_id, original_filename FROM media_items WHERE id = ?').get(mediaId) as
-      { trip_id: string; original_filename: string | null } | undefined;
-    const job = getDb().prepare('SELECT trip_id, status, result_json FROM processing_jobs WHERE id = ?').get(jobId) as
-      { trip_id: string; status: string; result_json: string | null } | undefined;
-    const key = media ? clipMergeKey(media.trip_id, mediaId, jobId) : null;
-    let resultKey: unknown = null;
-    try { resultKey = job?.result_json ? (JSON.parse(job.result_json) as { mergedPath?: unknown }).mergedPath : null; } catch { resultKey = null; }
-    if (!media || !job || job.trip_id !== media.trip_id || job.status !== 'completed' || resultKey !== key) {
-      return res.status(404).json({ error: { code: 'NO_MERGE_RESULT', message: '没有可下载的合并结果' } });
-    }
+    if (!authorizeOwnerFileDownload(req, mediaId)) return res.status(404).json(OWNER_FILE_NOT_FOUND_BODY);
+    const found = findMergeResult(mediaId, jobId);
+    if (!found.ok) return res.status(404).json(NO_MERGE_RESULT_BODY);
+    const storage = getStorageProvider();
     try {
-      const localPath = await getStorageProvider().downloadToTemp(key!);
+      // S3 mode: a fresh copy per request in server/.tmp, removed when this response ends (done, cancelled or failed).
+      const localPath = await storage.downloadToTemp(found.key);
+      removeTempCopyWhenDone(res, localPath, storage);
+      if (res.destroyed) return; // the client left while the copy was being fetched
       if (!fs.existsSync(localPath)) return res.status(404).json({ error: { code: 'FILE_NOT_FOUND', message: '文件不存在' } });
-      const filename = `${media.original_filename?.replace(/\.[^.]+$/, '') || mediaId}_merged.mp4`;
-      res.setHeader('Content-Disposition', `attachment; filename="${encodeURIComponent(filename)}"`);
+      const filename = `${found.originalFilename?.replace(/\.[^.]+$/, '') || mediaId}_merged.mp4`;
+      res.setHeader('Content-Disposition', `attachment; filename="${encodeURIComponent(filename)}"; filename*=UTF-8''${encodeURIComponent(filename)}`);
       res.setHeader('Content-Type', 'video/mp4');
-      return res.sendFile(localPath, (err?: Error & { code?: string; syscall?: string }) => {
+      return res.sendFile(path.resolve(localPath), (err?: Error & { code?: string; syscall?: string }) => {
         if (!err) return;
         if (err.code === 'ECONNABORTED' || err.syscall === 'write') return;
         if (res.headersSent) { res.destroy(err); return; }
@@ -288,6 +333,78 @@ router.get(
       clearVideoDownloadHeaders(res);
       return res.status(500).json({ error: { code: 'DOWNLOAD_ERROR', message: err instanceof Error ? err.message : String(err) } });
     }
+  },
+);
+
+// POST /api/media/:mediaId/merge/:jobId/download-link → { url, expiresInSeconds }
+// The URL works without an Authorization header for DOWNLOAD_TICKET_TTL_SECONDS, for this user and this merge
+// result only. The browser then downloads it itself, so the download list shows progress.
+router.post(
+  '/:mediaId/merge/:jobId/download-link',
+  authMiddleware,
+  privateNoStore,
+  requireAuth,
+  (req: Request, res: Response) => {
+    const mediaId = req.params.mediaId as string;
+    const jobId = req.params.jobId as string;
+    if (!authorizeOwnerFileDownload(req, mediaId)) return res.status(404).json(OWNER_FILE_NOT_FOUND_BODY);
+    if (!findMergeResult(mediaId, jobId).ok) return res.status(404).json(NO_MERGE_RESULT_BODY);
+    const ticket = signDownloadTicket({ userId: req.user!.userId, resource: mergeTicketResource(mediaId, jobId) });
+    return res.json({
+      url: `/api/media/${encodeURIComponent(mediaId)}/merge/${encodeURIComponent(jobId)}/download?ticket=${encodeURIComponent(ticket)}`,
+      expiresInSeconds: DOWNLOAD_TICKET_TTL_SECONDS,
+    });
+  },
+);
+
+// POST /api/media/:mediaId/merge/:jobId/publish — "设为展示版本"
+// Owner/admin of an active video only (G-27 write gate: 401 / 403 FORBIDDEN / 404). Makes the merge result the
+// media's compiled_path, i.e. the file the album plays (/original prefers compiled_path) and the source of its
+// thumbnail (a fresh 12g version key in the same UPDATE, generated from this file on the next request).
+// Visibility is not touched: who may see the video is decided exactly as before. Never implicit: only this call
+// publishes; a merge alone changes nothing.
+router.post(
+  '/:mediaId/merge/:jobId/publish',
+  authMiddleware,
+  requireAuth,
+  async (req: Request, res: Response) => {
+    const mediaId = req.params.mediaId as string;
+    const jobId = req.params.jobId as string;
+    const gate = authorizeOwnerMediaWrite(req, mediaId);
+    if (!gate.allowed) {
+      return gate.status === 403
+        ? res.status(403).json(OWNER_WRITE_FORBIDDEN_BODY)
+        : res.status(404).json({ error: { code: 'NOT_FOUND', message: '媒体项不存在' } });
+    }
+    const db = getDb();
+    const media = db.prepare('SELECT media_type, compiled_path, trip_id FROM media_items WHERE id = ?').get(mediaId) as
+      { media_type: string; compiled_path: string | null; trip_id: string } | undefined;
+    if (!media) return res.status(404).json({ error: { code: 'NOT_FOUND', message: '媒体项不存在' } });
+    if (media.media_type !== 'video') return res.status(400).json({ error: { code: 'NOT_VIDEO', message: '该媒体项不是视频' } });
+    const found = findMergeResult(mediaId, jobId);
+    if (!found.ok) return res.status(404).json(NO_MERGE_RESULT_BODY);
+    if (media.compiled_path === found.key) {
+      return res.json({ mediaId, jobId, published: true, alreadyPublished: true });
+    }
+    // A re-edit or another job of this trip may be writing compiled_path right now: do not race it.
+    const active = db.prepare(`SELECT id FROM processing_jobs WHERE trip_id = ? AND status IN ('queued', 'running') LIMIT 1`)
+      .get(media.trip_id) as { id: string } | undefined;
+    if (active) {
+      return res.status(409).json({ error: { code: 'ALREADY_PROCESSING', message: '该旅行正在处理中', existingJobId: active.id } });
+    }
+    try {
+      if (!(await getStorageProvider().exists(found.key))) {
+        return res.status(404).json({ error: { code: 'FILE_NOT_FOUND', message: '合并文件不存在' } });
+      }
+    } catch (err) {
+      console.error(`[clips] route=merge-publish mediaId=${mediaId} jobId=${jobId} storage check failed: ${err instanceof Error ? err.message : String(err)}`);
+      return res.status(500).json({ error: { code: 'INTERNAL_ERROR', message: '服务器内部错误' } });
+    }
+    const info = db.prepare(`UPDATE media_items SET compiled_path = ?, ${NEW_COMPILED_VERSION_SQL} WHERE id = ? AND status = 'active'`)
+      .run(found.key, mediaId);
+    if (info.changes !== 1) return res.status(404).json({ error: { code: 'NOT_FOUND', message: '媒体项不存在' } });
+    console.log(`[clips] route=merge-publish mediaId=${mediaId} jobId=${jobId} published by userId=${req.user!.userId}`);
+    return res.json({ mediaId, jobId, published: true, alreadyPublished: false });
   },
 );
 
@@ -326,6 +443,9 @@ router.get(
     try {
       const storageProvider = getStorageProvider();
       const localPath = await storageProvider.downloadToTemp(compiledPath);
+      // S3 mode: this request's own copy in server/.tmp, removed when the response ends (done, cancelled or failed).
+      removeTempCopyWhenDone(res, localPath, storageProvider);
+      if (res.destroyed) return;
 
       if (!fs.existsSync(localPath)) {
         return res.status(404).json({ error: { code: 'FILE_NOT_FOUND', message: '文件不存在' } });

@@ -17,6 +17,7 @@ import { authorizeOwnerMediaWrite, OWNER_WRITE_FORBIDDEN_BODY } from '../helpers
 import { validateTargetDuration, validateSegmentIndices } from '../services/segmentSelector';
 import { CompilationEngine } from '../services/compilationEngine';
 import { getStorageProvider } from '../storage/factory';
+import { removeTempCopyWhenDone } from '../helpers/tempDownloadCopy';
 
 const router = Router();
 const compilationEngine = new CompilationEngine();
@@ -207,6 +208,9 @@ router.get('/:mediaId/compile/download', authMiddleware, privateNoStore, require
 
   try {
     const localPath = await storageProvider.downloadToTemp(media.compiled_path);
+    // S3 mode: this request's own copy in server/.tmp, removed when the response ends (done, cancelled or failed).
+    removeTempCopyWhenDone(res, localPath, storageProvider);
+    if (res.destroyed) return;
 
     if (!fs.existsSync(localPath)) {
       return res.status(404).json({

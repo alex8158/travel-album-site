@@ -31,6 +31,8 @@ export interface ClipEditorProps {
   mediaId: string;
   tripId: string;
   onClose?: () => void;
+  /** Called after this merge became the displayed version (G-28 "设为展示版本"), so the album can refresh. */
+  onPublished?: () => void;
 }
 
 const LABEL_COLORS: Record<string, { bg: string; text: string }> = {
@@ -59,7 +61,7 @@ function formatTime(seconds: number): string {
   return `${m}:${s.toString().padStart(2, '0')}`;
 }
 
-export default function ClipEditor({ mediaId, tripId: _tripId, onClose }: ClipEditorProps) {
+export default function ClipEditor({ mediaId, tripId: _tripId, onClose, onPublished }: ClipEditorProps) {
   const [segments, setSegments] = useState<Segment[]>([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState('');
@@ -74,6 +76,12 @@ export default function ClipEditor({ mediaId, tripId: _tripId, onClose }: ClipEd
   const [mergePercent, setMergePercent] = useState(0);
   const [mergeResult, setMergeResult] = useState<MergeResult | null>(null);
   const [mergeError, setMergeError] = useState('');
+  // Which action produced the finished job: only a merge (合并导出) has a downloadable, publishable result.
+  const [resultKind, setResultKind] = useState<'merge' | 'reEdit' | null>(null);
+  const [downloading, setDownloading] = useState(false);
+  const [publishing, setPublishing] = useState(false);
+  const [published, setPublished] = useState(false);
+  const [publishError, setPublishError] = useState('');
 
   // Re-edit state
   const [targetDurationInput, setTargetDurationInput] = useState<string>('');
@@ -179,6 +187,9 @@ export default function ClipEditor({ mediaId, tripId: _tripId, onClose }: ClipEd
     setMergeResult(null);
     setMergeStatus('queued');
     setMergePercent(0);
+    setResultKind('merge');
+    setPublished(false);
+    setPublishError('');
 
     try {
       const res = await authFetch(`/api/media/${mediaId}/merge`, {
@@ -471,7 +482,16 @@ export default function ClipEditor({ mediaId, tripId: _tripId, onClose }: ClipEd
         </p>
       )}
 
-      {mergeResult && mergeResult.success && mergeResult.mergedPath && (
+      {mergeResult && mergeResult.success && resultKind === 'reEdit' && (
+        <div
+          data-testid="re-edit-result"
+          style={{ marginTop: '12px', padding: '12px', background: '#d4edda', borderRadius: '6px', border: '1px solid #c3e6cb' }}
+        >
+          <p style={{ margin: 0, color: '#155724', fontWeight: 'bold' }}>重新编辑完成，相册已改为播放新版本。</p>
+        </div>
+      )}
+
+      {mergeResult && mergeResult.success && mergeResult.mergedPath && resultKind === 'merge' && (
         <div
           data-testid="merge-result"
           style={{
@@ -483,39 +503,90 @@ export default function ClipEditor({ mediaId, tripId: _tripId, onClose }: ClipEd
           }}
         >
           <p style={{ margin: '0 0 8px 0', color: '#155724', fontWeight: 'bold' }}>合并完成！</p>
-          <button
-            onClick={async () => {
-              try {
-                // G-28: the result of this merge job, not the published compiled version.
-                const res = await authFetch(`/api/media/${mediaId}/merge/${mergeJobId}/download`);
-                if (!res.ok) throw new Error('下载失败');
-                const blob = await res.blob();
-                const url = URL.createObjectURL(blob);
-                const a = document.createElement('a');
-                a.href = url;
-                a.download = `merged-${mediaId}.mp4`;
-                document.body.appendChild(a);
-                a.click();
-                document.body.removeChild(a);
-                URL.revokeObjectURL(url);
-              } catch {
-                alert('下载失败，请重试');
-              }
-            }}
-            data-testid="merge-download"
-            style={{
-              display: 'inline-block',
-              padding: '6px 16px',
-              background: '#28a745',
-              color: '#fff',
-              borderRadius: '4px',
-              border: 'none',
-              fontSize: '0.9rem',
-              cursor: 'pointer',
-            }}
-          >
-            下载合并视频
-          </button>
+          <div style={{ display: 'flex', gap: '8px', flexWrap: 'wrap', alignItems: 'center' }}>
+            <button
+              onClick={async () => {
+                // G-28: the result of this merge job, not the published compiled version. The server returns a
+                // short-lived link; the browser downloads it itself, so its download list shows the progress.
+                if (downloading) return;
+                setDownloading(true);
+                try {
+                  const res = await authFetch(`/api/media/${mediaId}/merge/${mergeJobId}/download-link`, { method: 'POST' });
+                  if (!res.ok) throw new Error('下载失败');
+                  const { url } = await res.json() as { url: string };
+                  const a = document.createElement('a');
+                  a.href = url;
+                  a.download = `merged-${mediaId}.mp4`;
+                  a.rel = 'noopener';
+                  document.body.appendChild(a);
+                  a.click();
+                  document.body.removeChild(a);
+                } catch {
+                  alert('下载失败，请重试');
+                } finally {
+                  setDownloading(false);
+                }
+              }}
+              disabled={downloading}
+              data-testid="merge-download"
+              style={{
+                display: 'inline-block',
+                padding: '6px 16px',
+                background: '#28a745',
+                color: '#fff',
+                borderRadius: '4px',
+                border: 'none',
+                fontSize: '0.9rem',
+                cursor: downloading ? 'wait' : 'pointer',
+              }}
+            >
+              {downloading ? '准备下载...' : '下载合并视频'}
+            </button>
+            <button
+              onClick={async () => {
+                if (publishing || published) return;
+                if (!window.confirm('设为展示版本后，相册里这条视频会改为播放这次合并的成片，缩略图也会随之更新。谁能看到这条视频仍按原来的可见性设置。确定吗？')) return;
+                setPublishing(true);
+                setPublishError('');
+                try {
+                  const res = await authFetch(`/api/media/${mediaId}/merge/${mergeJobId}/publish`, { method: 'POST' });
+                  if (!res.ok) {
+                    const b = await res.json().catch(() => ({}));
+                    setPublishError(b?.error?.message || '设置失败，请重试');
+                    return;
+                  }
+                  setPublished(true);
+                  onPublished?.();
+                } catch {
+                  setPublishError('设置失败，请重试');
+                } finally {
+                  setPublishing(false);
+                }
+              }}
+              disabled={publishing || published}
+              data-testid="merge-publish"
+              style={{
+                display: 'inline-block',
+                padding: '6px 16px',
+                background: published ? '#6c757d' : '#4a90d9',
+                color: '#fff',
+                borderRadius: '4px',
+                border: 'none',
+                fontSize: '0.9rem',
+                cursor: publishing || published ? 'default' : 'pointer',
+              }}
+            >
+              {published ? '已设为展示版本' : publishing ? '设置中...' : '设为展示版本'}
+            </button>
+          </div>
+          {published && (
+            <p data-testid="merge-published" style={{ margin: '8px 0 0 0', fontSize: '0.85rem', color: '#155724' }}>
+              已设为展示版本：相册中这条视频现在播放这次合并的成片。
+            </p>
+          )}
+          {publishError && (
+            <p data-testid="merge-publish-error" style={{ margin: '8px 0 0 0', fontSize: '0.85rem', color: 'red' }}>{publishError}</p>
+          )}
         </div>
       )}
 
@@ -544,6 +615,9 @@ export default function ClipEditor({ mediaId, tripId: _tripId, onClose }: ClipEd
               setReEditing(true);
               setMergeError('');
               setMergeResult(null);
+              setResultKind('reEdit');
+              setPublished(false);
+              setPublishError('');
               setMergeStatus('queued');
               setMergePercent(0);
               setMerging(true);

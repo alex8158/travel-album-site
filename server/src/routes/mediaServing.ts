@@ -6,6 +6,7 @@ import { generateThumbnail, generateVideoThumbnail } from '../services/thumbnail
 import { getStorageProvider } from '../storage/factory';
 import { authMiddleware } from '../middleware/auth';
 import { compiledVersionKey, MINT_COMPILED_VERSION_SQL } from '../helpers/compiledThumbnail';
+import { isTempDownloadCopy } from '../helpers/tempDownloadCopy';
 import {
   classifyMediaFileEntry,
   decideMediaFileAccess,
@@ -169,8 +170,16 @@ function generateVideoThumbnailOnce(row: MediaFileAccessRow, compiled?: { path: 
   const existing = inflightVideoThumbnails.get(key);
   if (existing) return existing;
   const job = (async () => {
-    const sourceLocalPath = await getStorageProvider().downloadToTemp(source);
-    const thumbRelPath = await generateVideoThumbnail(sourceLocalPath, row.trip_id, row.id, compiled?.key);
+    const storage = getStorageProvider();
+    const sourceLocalPath = await storage.downloadToTemp(source);
+    let thumbRelPath: string;
+    try {
+      thumbRelPath = await generateVideoThumbnail(sourceLocalPath, row.trip_id, row.id, compiled?.key);
+    } finally {
+      // S3 mode: the source video was copied into server/.tmp only for this generation (a published merge can be
+      // hundreds of MB); remove the copy. Never the stored file itself (local storage returns that path).
+      if (isTempDownloadCopy(sourceLocalPath, storage)) await fs.promises.unlink(sourceLocalPath).catch(() => {});
+    }
     if (!compiled) {
       getDb().prepare('UPDATE media_items SET thumbnail_path = ? WHERE id = ?').run(thumbRelPath, row.id);
     }

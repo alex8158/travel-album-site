@@ -122,7 +122,13 @@ export class S3StorageProvider implements StorageProvider {
     const stream = response.Body as Readable;
     const { createWriteStream } = await import('fs');
     const { pipeline } = await import('stream/promises');
-    await pipeline(stream, createWriteStream(tempPath));
+    try {
+      await pipeline(stream, createWriteStream(tempPath));
+    } catch (err) {
+      // A failed or interrupted download must not leave a partial copy in the temp directory.
+      await fs.unlink(tempPath).catch(() => {});
+      throw err;
+    }
 
     return tempPath;
   }
