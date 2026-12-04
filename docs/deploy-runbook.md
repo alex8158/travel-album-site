@@ -115,7 +115,18 @@ pm2 logs travel-album --lines 40 --nostream
 | `[init] admin account not created: ...` | 首次上线但变量没设好 | 按提示补上后重启 |
 | `SqliteError: FOREIGN KEY constraint failed ... seedDefaultAudioTracks` | 已知问题 12k：默认背景音乐写不进去 | 不影响其他功能，可忽略 |
 
-**管理员密码（更新时必须做）**：旧库里的 `admin` 还是旧版内置默认密码，对外开放前必须改掉。网页上目前没有「修改自己密码」的入口，在服务器上用接口改（密码只在终端里输入，不会显示，也不进 shell 历史）：
+**忘了 admin 密码时**（密码只以 bcrypt 哈希保存，原密码无法找回，只能检查或重设）：在第 4 节构建完成、服务停着的时候，在 `server/` 目录里用 `docs/tools/admin-password.js`：
+
+```bash
+cd /home/ec2-user/travel-album-site/server
+curl -fsSLo /tmp/admin-password.js https://raw.githubusercontent.com/alex8158/travel-album-site/acceptance/node24-4693af0-20261117/docs/tools/admin-password.js
+node /tmp/admin-password.js check    # 只回答 admin 是否仍是旧版内置默认密码，不打印密码
+node /tmp/admin-password.js reset    # 需要时：输入两次新密码（不显示），直接写入数据库
+```
+
+`check` 说「STILL uses」：用旧默认密码登录（值在 `server/src/services/userService.ts` 的 `HISTORICAL_DEFAULT_ADMIN_PASSWORD`），再按下面改掉；说「does NOT use」又想不起来：用 `reset`。先完成第 2 节的备份。
+
+**管理员密码（更新时必须做）**：旧库里的 `admin` 如果还是旧版内置默认密码，对外开放前必须改掉。网页上目前没有「修改自己密码」的入口，在服务器上用接口改（密码只在终端里输入，不会显示，也不进 shell 历史）：
 
 ```bash
 read -s -p "旧密码: " OLD && echo && read -s -p "新密码(至少6位): " NEW && echo
