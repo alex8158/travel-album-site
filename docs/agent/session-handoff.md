@@ -208,6 +208,7 @@ Order: G-23 record → G-25 rest → G-2 → G-5 → remaining 本版必做 / �
 | 32 | Optional `*` spec tasks (172): coverage audit | done: 38 already covered (ticked with evidence), 18 not applicable to the live code (noted, left open), 35 partial, 81 not covered | `56bce60` | `round41-continuous/optional-tests/COVERAGE.md` | — |
 | 33 | Optional tests batch 1 (18 tasks: survivor dedup 4.1–4.6, reducer, TempPathCache, part size, uploadId 409, highlight batching/truncation, truncateError, debug report) | done: 9 new files, 28 tests, 10/10 mutations caught; server 1749/1749 | `56bce60` | `round41-continuous/optional-tests/` | remaining ~98 partial / not covered tasks: next batches by feature (list in COVERAGE.md §3 "next in line") |
 | 34 | New: highlight-tier batches below the required 10 photos | registered, known-issues 12l | `56bce60` | `round41-continuous/optional-tests/` | decide: fix the code (`ceil(n/15)` even split) or relax Requirement 4 |
+| 35 | Local trial of `c207a8e` by the user (port 3135, own album): album and cover after refresh; photos open and switch; video plays and resumes after seeking | passed (local only; CI run 47092309044 success on the same SHA) | `c207a8e` | `round41-continuous/local-try-c207a8e/RESULTS.md` | production and AWS (H-1, H-4) wait for the user's confirmation |
 
 Pending decisions (need the user): see the list at the end of this section.
 
