@@ -3,8 +3,13 @@
 // reset: asks for a new password twice (input hidden) and stores its bcrypt hash for `admin`. Stop the service first.
 const path = require('path');
 const fs = require('fs');
-const Database = require('better-sqlite3');
-const bcrypt = require('bcrypt');
+// Load the modules from server/node_modules (the current directory), wherever this file itself is stored.
+const fromServer = require('module').createRequire(path.join(process.cwd(), 'package.json'));
+let Database, bcrypt;
+try { Database = fromServer('better-sqlite3'); bcrypt = fromServer('bcrypt'); } catch (e) {
+  console.error(`cannot load better-sqlite3 / bcrypt from ${process.cwd()}/node_modules: run this in server/ after "npm ci" (${e.code || e.message})`);
+  process.exit(2);
+}
 const DB = path.join(process.cwd(), 'data', 'travel-album.db');
 if (!fs.existsSync(DB)) { console.error(`database not found: ${DB} (run this in server/)`); process.exit(2); }
 const mode = process.argv[2];
