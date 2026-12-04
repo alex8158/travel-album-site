@@ -51,7 +51,7 @@ ML 模型不可用时自动回退到传统算法（pHash/dHash + 六维评分 + 
 
 ### 前置要求
 
-- Node.js >= 18
+- Node.js 24（CI 和 Docker 镜像所用版本；Node 18 只在本地存储模式下验证过，见 `docs/deploy-runbook.md`）
 - Python >= 3.10（ML 功能需要，可选）
 - ffmpeg（视频处理需要）
 
@@ -147,6 +147,8 @@ LLM 逐对审查（Layer 2 可选）支持 OpenAI / Bedrock / DashScope，通过
 
 ## 生产部署
 
+> **部署候选版本 `c207a8e`（备份、构建、配置、检查、回滚）请按 [`docs/deploy-runbook.md`](docs/deploy-runbook.md) 操作。** 下面各节是通用说明。
+
 ### 首次管理员
 
 系统没有内置管理员密码。管理员账号 `admin` 只在以下条件同时满足时创建一次：数据库里还没有 `admin` 账号，且启动时环境变量 `ADMIN_INITIAL_PASSWORD` 已设置、不少于 6 个字符、不是旧版默认密码。条件不满足时不创建管理员，日志里有一行 `[init] admin account not created: ...` 说明原因（不会打印密码）。账号创建后，这个变量不再起作用：修改密码、角色走正常的账号管理功能，重启也不会覆盖。
@@ -227,6 +229,8 @@ cd travel-album-site
 ```
 
 `update.sh` 自动执行：拉代码 → 编译 → 构建前端 → 创建 Python venv → 安装 ML 依赖 → 预热模型 → 重启 pm2。
+
+> 注意：`update.sh` 会把服务器代码重置为远端 `v2-smart-media` 分支（`git reset --hard`），不做数据库备份，也不检查 Node 版本。远端这个分支目前不是候选版本 `c207a8e`，更新到 `c207a8e` 请用 `docs/deploy-runbook.md` 的手工步骤。
 
 ## 项目结构
 
