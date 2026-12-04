@@ -89,7 +89,9 @@ cd ../client
 npm install-scripts approve esbuild
 npm rebuild esbuild
 npm run build && rm -rf ../server/public && cp -r dist ../server/public
-cd .. && git checkout -- server/package.json client/package.json       # approve 写进了 package.json；模块已编译好，恢复原文件保持代码与 c207a8e 一致
+cd .. && git checkout -- server/package.json client/package.json server/package-lock.json client/package-lock.json
+# approve / rebuild 会改写 package.json 和锁文件；模块已编译好，恢复原文件保持代码与 c207a8e 一致
+git status --short    # 只剩 ?? server/python/.venv/（Python 环境，正常，不要删）
 ```
 
 Python 机器学习环境（`server/python/.venv`）不用动；没有它时去重和模糊检测会自动改用传统算法。
