@@ -53,10 +53,11 @@ sudo dnf clean all && sudo dnf makecache
 sudo dnf upgrade -y nodejs                           # 已装旧版 nodejs 时，install 会提示 "already installed" 而不升级，要用 upgrade
 sudo dnf install -y gcc-c++ make python3             # better-sqlite3 在 Node 24 上要从源码编译，需要编译工具
 node -v                                              # 应为 v24.x
-npm install -g pm2 && pm2 update                     # 换 Node 后重新装 pm2，并让 pm2 守护进程改用新版 Node
+sudo npm install -g pm2                              # 全局安装要 sudo（否则 EACCES：/usr/lib/node_modules 属于 root）
+pm2 update                                           # 不加 sudo：让 ec2-user 的 pm2 守护进程改用新版 Node
 ```
 
-如果 `upgrade` 之后 `node -v` 仍是旧版本：先看 `dnf list --showduplicates nodejs` 里有没有 24.x。有的话执行 `sudo dnf remove -y nodejs && sudo dnf install -y nodejs`，然后重新 `npm install -g pm2`（删除 nodejs 会连同全局安装的 pm2 一起删掉；pm2 的进程列表在 `~/.pm2`，不受影响）。
+如果 `upgrade` 之后 `node -v` 仍是旧版本：先看 `dnf list --showduplicates nodejs` 里有没有 24.x。有的话执行 `sudo dnf remove -y nodejs && sudo dnf install -y nodejs`，然后重新 `sudo npm install -g pm2`（删除 nodejs 会连同全局安装的 pm2 一起删掉；pm2 的进程列表在 `~/.pm2`，不受影响）。
 
 跳过这一节就继续用 Node 18（限制见第 0 节第 2 点）。
 
