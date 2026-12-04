@@ -78,6 +78,20 @@ npm run build
 rm -rf ../server/public && cp -r dist ../server/public
 ```
 
+**npm 11.21 及以后会拦截依赖的安装脚本**（`npm ci` 结尾出现 `install-scripts blocked because they are not covered by allowScripts`）。这时 better-sqlite3、bcrypt、sharp 的原生模块没有装好，服务启动会报 `Could not locate the bindings file`。处理：
+
+```bash
+cd /home/ec2-user/travel-album-site/server
+npm install-scripts approve bcrypt better-sqlite3 sharp esbuild
+npm rebuild bcrypt better-sqlite3 sharp esbuild
+ls node_modules/better-sqlite3/build/Release/better_sqlite3.node    # 应存在
+cd ../client
+npm install-scripts approve esbuild
+npm rebuild esbuild
+npm run build && rm -rf ../server/public && cp -r dist ../server/public
+cd .. && git checkout -- server/package.json client/package.json       # approve 写进了 package.json；模块已编译好，恢复原文件保持代码与 c207a8e 一致
+```
+
 Python 机器学习环境（`server/python/.venv`）不用动；没有它时去重和模糊检测会自动改用传统算法。
 
 ## 5. 配置 `server/.env`
