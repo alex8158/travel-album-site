@@ -517,6 +517,14 @@ Registered 2026-12-04 from a production upload (700 MB video, S3 mode, about 40 
 * Completed parts are kept: the resume data in `localStorage` lets the page continue the upload with fresh URLs for the remaining parts.
 * Possible fixes (need approval): presign each batch of only `CONCURRENCY` parts, or presign right before each part; re-presign on 403 instead of retrying the same URL; optionally a longer expiry. User-side: compress videos to 1080p before upload; S3 Transfer Acceleration or a closer region for cross-border uploads.
 
+## 12n. S3 mode: temporary copies in server/.tmp
+
+Registered 2026-12-04 from production (a 287 MB copy left by one merge download). **Partly fixed in `21a1e67`:** the per-request copy is removed when the response ends (finished, cancelled, failed) for the merge download, `download-compiled` and `compile/download`, and for the source copy used to generate a video thumbnail; `S3StorageProvider.downloadToTemp` removes its partial file when the download fails. Checked in real S3 (round41 `g28-publish/s3/`): two simultaneous downloads, a cancelled one and the thumbnail generation left no copy.
+
+Still open (not changed; processing pipeline): copies of the uploaded original made by `POST /api/media/:id/process`, the proxy/auto-edit pipeline and every merge / re-edit job are not removed. In the isolated run, one 34 MB upload plus four merges left seven 34 MB copies. On a server, clean old copies while no job runs: `find server/.tmp -type f -name 's3-*' -mmin +1440 -delete`.
+
+Also seen: `S3StorageProvider` passes only `AWS_ACCESS_KEY_ID` / `AWS_SECRET_ACCESS_KEY` and ignores `AWS_SESSION_TOKEN`, so temporary credentials work only through the default chain (instance role, shared credentials file). Not changed (configuration behaviour).
+
 ## 13. What Agents Should Update Here
 
 Agents should update this file when they discover:
