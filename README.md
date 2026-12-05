@@ -147,7 +147,7 @@ LLM 逐对审查（Layer 2 可选）支持 OpenAI / Bedrock / DashScope，通过
 
 ## 生产部署
 
-> **部署候选版本 `c207a8e`（备份、构建、配置、检查、回滚）请按 [`docs/deploy-runbook.md`](docs/deploy-runbook.md) 操作。** 下面各节是通用说明。
+> **部署候选版本 `c207a8e`（备份、构建、配置、检查、回滚）请按 [`docs/deploy-runbook.md`](docs/deploy-runbook.md) 操作。** 在 **Ubuntu 24.04** 上全新部署请按 [`docs/deploy-ubuntu-24.04.md`](docs/deploy-ubuntu-24.04.md)。下面各节是通用说明。
 
 ### 首次管理员
 
