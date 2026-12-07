@@ -18,6 +18,7 @@ import { getDb } from '../database';
 import { getTempDir } from '../helpers/tempDir';
 import type { MediaItemRow } from '../helpers/mediaItemRow';
 import { NEW_COMPILED_VERSION_SQL } from '../helpers/compiledThumbnail';
+import { removeTempDownloadCopySync } from '../helpers/tempDownloadCopy';
 
 const router = Router();
 
@@ -225,6 +226,7 @@ applyAudioRouter.post('/media/:id/apply-audio', authMiddleware, requireAuth, asy
   const db = getDb();
   const storageProvider = getStorageProvider();
   const tempFiles: string[] = [];
+  const downloadedFiles: string[] = [];
 
   try {
     // 1. Get the media item and verify ownership
@@ -251,12 +253,14 @@ applyAudioRouter.post('/media/:id/apply-audio', authMiddleware, requireAuth, asy
     }
 
     // 3. Download audio file to temp
+    // Downloaded inputs go to `downloadedFiles`: in local storage mode these paths are the stored audio track and
+    // the compiled video themselves and must not be deleted (known-issues 12o).
     const audioLocalPath = await storageProvider.downloadToTemp(audioTrack.filePath);
-    tempFiles.push(audioLocalPath);
+    downloadedFiles.push(audioLocalPath);
 
     // 4. Download compiled video to temp
     const videoLocalPath = await storageProvider.downloadToTemp(mediaRow.compiled_path);
-    tempFiles.push(videoLocalPath);
+    downloadedFiles.push(videoLocalPath);
 
     // 5. Get video duration using ffprobe
     const videoDuration = await getVideoDuration(videoLocalPath);
@@ -298,7 +302,8 @@ applyAudioRouter.post('/media/:id/apply-audio', authMiddleware, requireAuth, asy
     console.error('[ApplyAudio] Error:', err);
     return res.status(500).json({ error: 'Audio mixing failed' });
   } finally {
-    // 11. Clean up temp files
+    // 11. Clean up temp files (own outputs always; downloaded copies only if they are copies)
+    for (const downloaded of downloadedFiles) removeTempDownloadCopySync(downloaded, storageProvider);
     for (const tempFile of tempFiles) {
       try {
         if (fs.existsSync(tempFile)) {

@@ -10,6 +10,7 @@ import { getTempDir } from '../helpers/tempDir';
 import sharp from 'sharp';
 import path from 'path';
 import fs from 'fs';
+import { removeTempDownloadCopySync } from '../helpers/tempDownloadCopy';
 
 // Module-level concurrency lock: tracks media IDs currently being enhanced
 const enhancingMediaIds = new Set<string>();
@@ -243,8 +244,8 @@ export class AIEnhancementService {
       // AI call failed — fall back to conservative defaults
       return CONSERVATIVE_DEFAULTS;
     } finally {
-      // Clean up temp file
-      try { fs.unlinkSync(localPath); } catch { /* ignore */ }
+      // Clean up the temp copy; the local provider returns the stored original, which is kept (known-issues 12o)
+      removeTempDownloadCopySync(localPath, storageProvider);
     }
   }
 
@@ -314,8 +315,9 @@ export class AIEnhancementService {
       console.error(`[aiEnhancement] Failed to apply enhancement for ${mediaId}: ${errorMsg}`);
       throw err;
     } finally {
-      // Clean up temp files
-      try { fs.unlinkSync(localPath); } catch { /* ignore */ }
+      // Clean up temp files: the downloaded copy only if it is one (never a local original, known-issues 12o);
+      // tempPath is this function's own output file.
+      removeTempDownloadCopySync(localPath, storageProvider);
       try { fs.unlinkSync(tempPath); } catch { /* ignore */ }
     }
 

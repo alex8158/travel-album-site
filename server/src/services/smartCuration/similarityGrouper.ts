@@ -58,6 +58,7 @@ import type {
   GroupType,
   SimilaritySource,
 } from './smartCurationEngine';
+import { isTempDownloadCopy } from '../../helpers/tempDownloadCopy';
 
 // ---------------------------------------------------------------------------
 // Public thresholds
@@ -244,9 +245,10 @@ async function downloadCandidates(
 function cleanupDownloads(
   downloads: DownloadedCandidate[]
 ): void {
+  const provider = getStorageProvider();
   for (const d of downloads) {
-    if (!d.localPath) continue;
-    if (d.localPath === d.candidate.filePath) continue;
+    // Only per-run copies; the local provider returns the stored original (known-issues 12o).
+    if (!d.localPath || !isTempDownloadCopy(d.localPath, provider)) continue;
     try {
       fs.unlinkSync(d.localPath);
     } catch {

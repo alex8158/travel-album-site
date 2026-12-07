@@ -1,5 +1,6 @@
 import fs from 'fs';
 import { StorageProvider } from '../storage/types';
+import { removeTempDownloadCopySync } from './tempDownloadCopy';
 
 /**
  * Per-processing-run cache that maps storage-relative paths to local temp paths.
@@ -36,13 +37,12 @@ export class TempPathCache {
 
   /**
    * Clean up all cached temp files. Safe to call multiple times.
-   * Skips files that are the same as the relative path (local provider returns original path).
+   * Only per-run copies are removed: the local provider returns the stored original itself (an absolute path), which
+   * must never be deleted (known-issues 12o).
    */
   cleanup(): void {
-    for (const [relativePath, localPath] of this.cache.entries()) {
-      // Don't delete original files (local provider returns the actual file path)
-      if (localPath === relativePath) continue;
-      try { fs.unlinkSync(localPath); } catch { /* ignore */ }
+    for (const localPath of this.cache.values()) {
+      removeTempDownloadCopySync(localPath, this.storageProvider);
     }
     this.cache.clear();
   }

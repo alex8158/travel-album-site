@@ -25,6 +25,7 @@ import { computeQualityScore, computeMLEnhancedQuality } from './qualitySelector
 import { detectConfiguredProviders, reviewPairs, PairReviewRequest } from './llmPairReviewer';
 import { extractEmbeddings, findDuplicatePairs, isMLServiceAvailable } from './mlQualityService';
 import type { DedupAssessment } from './pipeline/types';
+import { removeTempDownloadCopySync } from '../helpers/tempDownloadCopy';
 
 // ---------------------------------------------------------------------------
 // Types
@@ -185,7 +186,7 @@ export async function runLayer0(
             dHashes[i] = dHash;
           } finally {
             if (!tempCache) {
-              try { fs.unlinkSync(localPath); } catch { /* ignore */ }
+              removeTempDownloadCopySync(localPath, storageProvider); // never a local original (known-issues 12o)
             }
           }
         } catch (err) {
@@ -279,7 +280,7 @@ export async function runLayer1(
     // Clean up temp files only if not using cache
     if (!tempCache) {
       for (const p of tempPaths) {
-        try { fs.unlinkSync(p); } catch { /* ignore */ }
+        removeTempDownloadCopySync(p, storageProvider); // never a local original (known-issues 12o)
       }
     }
     return { confirmedPairs: [], grayZonePairs: [] };
@@ -319,7 +320,7 @@ export async function runLayer1(
     // Clean up temp files only if not using cache
     if (!tempCache) {
       for (const p of tempPaths) {
-        try { fs.unlinkSync(p); } catch { /* ignore */ }
+        removeTempDownloadCopySync(p, storageProvider); // never a local original (known-issues 12o)
       }
     }
   }
@@ -386,7 +387,7 @@ async function runDINOv2Dedup(
   } finally {
     if (!tempCache) {
       for (const p of tempPaths) {
-        try { fs.unlinkSync(p); } catch { /* ignore */ }
+        removeTempDownloadCopySync(p, storageProvider); // never a local original (known-issues 12o)
       }
     }
   }
@@ -741,7 +742,7 @@ export async function hybridDeduplicate(
           // Clean up temp files only if not using cache
           if (!tempCache) {
             for (const p of tempFilePaths) {
-              try { fs.unlinkSync(p); } catch { /* ignore */ }
+              removeTempDownloadCopySync(p, getStorageProvider()); // never a local original (known-issues 12o)
             }
           }
         }

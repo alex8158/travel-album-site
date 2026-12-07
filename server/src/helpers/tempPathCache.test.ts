@@ -1,6 +1,6 @@
 // pipeline-robustness optional tasks 2.2–2.4 (Properties 6 and 7): TempPathCache downloads each path at most once
-// per run, downloads again when the cached temp file is gone, and cleanup removes downloaded temp files but never
-// the original file that the local provider returns as its own path.
+// per run, downloads again when the cached temp file is gone, and cleanup removes downloaded temp copies but never
+// the stored file that the local provider returns (known-issues 12o).
 import { describe, it, expect, beforeEach, afterEach } from 'vitest';
 import fc from 'fast-check';
 import fs from 'fs';
@@ -8,18 +8,18 @@ import os from 'os';
 import path from 'path';
 import { TempPathCache } from './tempPathCache';
 import type { StorageProvider } from '../storage/types';
+import { LocalStorageProvider } from '../storage/localProvider';
 
 let dir: string;
 beforeEach(() => { dir = fs.mkdtempSync(path.join(os.tmpdir(), 'tpc-')); });
 afterEach(() => { fs.rmSync(dir, { recursive: true, force: true }); });
 
-/** Fake provider: downloadToTemp writes a new temp file per call (like S3); `local` paths are returned as-is. */
-function provider(local = new Set<string>()) {
+/** Fake copying provider: downloadToTemp writes a new temp file per call, like S3. */
+function provider() {
   const calls: string[] = []; let n = 0;
   const p = {
     async downloadToTemp(rel: string) {
       calls.push(rel);
-      if (local.has(rel)) return rel;
       const f = path.join(dir, `dl-${n++}-${path.basename(rel)}`);
       fs.writeFileSync(f, rel);
       return f;
@@ -57,22 +57,29 @@ describe('TempPathCache', () => {
     expect(cache.size).toBe(1);
   });
 
-  it('Property 7: cleanup removes every downloaded temp file, keeps originals returned as-is, and can run twice', async () => {
-    await fc.assert(fc.asyncProperty(fc.uniqueArray(fc.integer({ min: 0, max: 50 }), { minLength: 1, maxLength: 10 }), fc.array(fc.boolean(), { minLength: 10, maxLength: 10 }), async (ids, isLocal) => {
-      const originals = new Set<string>();
-      const rels = ids.map((id, k) => {
-        if (!isLocal[k]) return `remote-${id}.jpg`;
-        const f = path.join(dir, `orig-${id}-${k}.jpg`); fs.writeFileSync(f, 'original'); originals.add(f); return f;
-      });
-      const { p } = provider(originals);
+  it('Property 7: with a copying provider, cleanup removes every downloaded copy and can run twice', async () => {
+    await fc.assert(fc.asyncProperty(fc.uniqueArray(fc.integer({ min: 0, max: 50 }), { minLength: 1, maxLength: 10 }), async (ids) => {
+      const { p } = provider();
       const cache = new TempPathCache(p);
-      const got = await Promise.all(rels.map((r) => cache.get(r)));
+      const got = await Promise.all(ids.map((id) => cache.get(`remote-${id}.jpg`)));
       cache.cleanup();
-      for (const g of got) expect(fs.existsSync(g)).toBe(originals.has(g));
+      for (const g of got) expect(fs.existsSync(g)).toBe(false);
       expect(cache.size).toBe(0);
       expect(() => cache.cleanup()).not.toThrow();
-      for (const o of originals) fs.unlinkSync(o);
     }), { numRuns: 50 });
+  });
+
+  it('Property 7 (known-issues 12o): with the real LocalStorageProvider, cleanup never deletes the stored files', async () => {
+    // LocalStorageProvider.downloadToTemp returns the stored file itself as an ABSOLUTE path, never the relative
+    // key. (This test used to fake a provider returning the relative key, which hid the bug.)
+    const local = new LocalStorageProvider(dir);
+    const keys = ['t/originals/a.jpg', 't/originals/b.jpg', 'c.jpg'];
+    for (const k of keys) await local.save(k, Buffer.from(k));
+    const cache = new TempPathCache(local);
+    const got = await Promise.all(keys.map((k) => cache.get(k)));
+    for (const [i, g] of got.entries()) { expect(path.isAbsolute(g)).toBe(true); expect(g).not.toBe(keys[i]); }
+    cache.cleanup();
+    for (const k of keys) expect(fs.readFileSync(path.join(dir, k), 'utf8')).toBe(k);
   });
 
   it('a failed download is not cached; the next call tries again', async () => {

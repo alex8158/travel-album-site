@@ -9,6 +9,7 @@ import { editVideo } from './videoEditor';
 import { generateVideoThumbnail } from './thumbnailGenerator';
 import { saveSegments } from '../helpers/videoSegmentStore';
 import { NEW_COMPILED_VERSION_SQL } from '../helpers/compiledThumbnail';
+import { removeTempDownloadCopySync } from '../helpers/tempDownloadCopy';
 
 interface VideoMetadata {
   duration: number;
@@ -128,8 +129,9 @@ export async function generateProxies(mediaId: string, tripId: string, storageKe
             console.error(`[proxyGenerator] Background processing failed for ${mediaId}:`, err);
           })
           .finally(() => {
-            // Clean up the downloaded original after background processing
-            try { fs.unlinkSync(videoLocalPath); } catch { /* ignore */ }
+            // Clean up the downloaded copy after background processing. In local storage mode this path is the
+            // stored original and is kept (known-issues 12o).
+            removeTempDownloadCopySync(videoLocalPath, storage);
           });
       });
     }

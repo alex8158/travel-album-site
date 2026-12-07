@@ -11,17 +11,31 @@
  * response is already closed, e.g. the client left while the copy was still being fetched from storage.
  */
 import fs from 'fs';
+import os from 'os';
 import path from 'path';
 import type { Response } from 'express';
 import { getTempDir } from './tempDir';
 import type { StorageProvider } from '../storage/types';
 import { LocalStorageProvider } from '../storage/localProvider';
 
-/** True only for a per-request copy inside the temp directory, never for a stored original. */
+/**
+ * True only for a per-request copy inside a temp directory, never for a stored original.
+ *
+ * Two independent guards (known-issues 12o): LocalStorageProvider.downloadToTemp returns the STORED FILE ITSELF
+ * (absolute path), so nothing it returns is ever a copy; and for the other providers only files inside the app temp
+ * directory (S3) or the OS temp directory (OSS/COS) count. Comparing the returned path with the storage-relative
+ * path, as the old guards did, never matches for local storage and deleted originals.
+ */
 export function isTempDownloadCopy(localPath: string, provider: StorageProvider): boolean {
   if (provider instanceof LocalStorageProvider) return false;
-  const tempRoot = path.resolve(getTempDir()) + path.sep;
-  return path.resolve(localPath).startsWith(tempRoot);
+  const resolved = path.resolve(localPath);
+  return [getTempDir(), os.tmpdir()].some((root) => resolved.startsWith(path.resolve(root) + path.sep));
+}
+
+/** Delete `localPath` only if it is such a copy (sync, for finally blocks). Never throws. */
+export function removeTempDownloadCopySync(localPath: string | null | undefined, provider: StorageProvider): void {
+  if (!localPath || !isTempDownloadCopy(localPath, provider)) return;
+  try { fs.unlinkSync(localPath); } catch { /* already gone */ }
 }
 
 function removeQuietly(localPath: string): void {

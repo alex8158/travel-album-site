@@ -6,6 +6,7 @@ import { MediaItemRow, rowToMediaItem as baseRowToMediaItem } from '../helpers/m
 import { computeSharpness } from './blurDetector';
 import { getStorageProvider } from '../storage/factory';
 import { batchMLQuality, isMLServiceAvailable } from './mlQualityService';
+import { removeTempDownloadCopySync } from '../helpers/tempDownloadCopy';
 
 /**
  * Laplacian convolution kernel for noise estimation.
@@ -383,10 +384,8 @@ export async function scoreMediaIds(
     } catch {
       results.push({ mediaId, score: { ...defaultScore } });
     } finally {
-      // Clean up temp file (safe no-op for local provider where path is the original)
-      if (localPath && localPath !== filePath) {
-        try { await fs.promises.unlink(localPath); } catch { /* ignore */ }
-      }
+      // Clean up the temp copy; the local provider returns the stored original, which is kept (known-issues 12o)
+      removeTempDownloadCopySync(localPath, storageProvider);
     }
   }
 
