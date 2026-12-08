@@ -1,6 +1,6 @@
 # Ubuntu 24.04 全新部署手册
 
-适用：在一台全新的 Ubuntu 24.04 机器（实体机、虚拟机或云主机）上，从安装依赖开始部署旅行相册。运行方式是 **Node.js + pm2 + nginx**，照片和视频存在本机磁盘（本地存储）。要部署的版本是 `e404fa2`。
+适用：在一台全新的 Ubuntu 24.04 机器（实体机、虚拟机或云主机）上，从安装依赖开始部署旅行相册。运行方式是 **Node.js + pm2 + nginx**，照片和视频存在本机磁盘（本地存储）。要部署的版本是 `35fbfca` 或更新。**`35fbfca` 之前的版本在本地存储模式下会在处理后删除照片和视频原件（已知问题 12o），不要部署更早的版本。**
 
 本文命令已在干净的 `ubuntu:24.04` 容器（Ubuntu 24.04.5，arm64；Node v24.23.0、npm 11.21.3、ffmpeg 6.1.1、nginx 1.24.0）里从头到尾执行过：第 1–6、8、9、12 节，以及第 11 节的接口检查（经 nginx 登录、上传照片和 34 MB 视频、处理、合并、下载、设为展示版本、播放和拖动进度，13/13 通过）。证据 `travel-album-acceptance/g21/20261102T023422Z/round41-continuous/ubuntu-2404/`。x86_64 机器的命令相同，但没有单独跑过。没有在容器里执行的：`pm2 startup` 开机自启和 `ufw` 防火墙（容器里没有 systemd）、第 12 节的定时清理 `crontab`、第 7 节的 Python 机器学习环境；正文里会单独标出。第 4 节的 `approve` / `rebuild` 在这次容器里用不上（npm 只提示、没有拦截），在 2026-12-04 的线上更新中实际用过、有效。
 
@@ -51,8 +51,8 @@ cd ~
 git clone https://github.com/alex8158/travel-album-site.git
 cd travel-album-site
 git fetch origin acceptance/node24-4693af0-20261117
-git checkout --detach e404fa2
-git log --oneline -1          # 应显示 e404fa2
+git checkout --detach 35fbfca
+git log --oneline -1          # 应显示 35fbfca
 ```
 
 ## 4. 构建服务端
@@ -98,7 +98,7 @@ ls ../server/public/index.html
 
 如果 `npm run build` 报 esbuild 相关的错误（同样是安装脚本被拦截），执行 `npm install-scripts approve esbuild && npm rebuild esbuild` 后重新 `npm run build`。
 
-最后把第 4、5 节里 `approve` / `rebuild` 改写的文件恢复原样（模块已经编译好，不受影响），让代码和 `e404fa2` 一致：
+最后把第 4、5 节里 `approve` / `rebuild` 改写的文件恢复原样（模块已经编译好，不受影响），让代码和要部署的版本一致：
 
 ```bash
 cd ~/travel-album-site

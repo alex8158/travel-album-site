@@ -525,6 +525,15 @@ Still open (not changed; processing pipeline): copies of the uploaded original m
 
 Also seen: `S3StorageProvider` passes only `AWS_ACCESS_KEY_ID` / `AWS_SECRET_ACCESS_KEY` and ignores `AWS_SESSION_TOKEN`, so temporary credentials work only through the default chain (instance role, shared credentials file). Not changed (configuration behaviour).
 
+## 12o. Local storage mode deleted stored originals after processing; fixed in `35fbfca`
+
+Found 2026-12-07 on the user's Ubuntu 24.04 test install (local storage): every photo and video original of the processed albums was gone from `uploads/<trip>/originals/`; only thumbnails, previews and compiled files were left. The local trial on 3135 had lost all 47 originals too. S3 mode (production) was not affected.
+
+* Cause: `LocalStorageProvider.downloadToTemp` returns the stored file itself (absolute path). Callers that deleted every `downloadToTemp` result as a temp copy, or guarded with `localPath !== relativePath` (never true for local storage), deleted originals: `TempPathCache.cleanup` (end of every trip processing run, AI screening), `proxyGenerator` (after the video upload background step), `qualitySelector`, `similarityGrouper`, `hybridDedupEngine` (4 sites), `aiEnhancementService` (2 sites), and `routes/audio.ts` apply-audio (deleted the audio track and the compiled video). Present since `a4ab0eb` (2026-04-16).
+* Fix: all sites use `removeTempDownloadCopySync` / `isTempDownloadCopy` (`helpers/tempDownloadCopy.ts`): nothing the local provider returns is ever deleted; for other providers only files inside the app temp dir (S3) or the OS temp dir (OSS/COS).
+* Tests: `storage/localOriginalsKept.ffmpeg.test.ts` drives every site with the real local provider (old code: 7/8 fail; 13/13 mutations caught). The batch-1 test `tempPathCache.test.ts` had faked the local provider with a relative-path return, which hid the bug; it now uses the real provider. End-to-end with built images, local storage: before the fix 4/4 photo originals and the video original were deleted (merge then failed, apply-audio 400); after it all stored files remain. Evidence `round41-continuous/k12o/`.
+* Data already lost cannot be restored by code: albums processed in local mode before `35fbfca` must be deleted and uploaded again from the source files.
+
 ## 13. What Agents Should Update Here
 
 Agents should update this file when they discover:
