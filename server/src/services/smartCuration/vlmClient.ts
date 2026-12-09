@@ -83,6 +83,11 @@ const DEFAULT_ANTHROPIC_MODEL = 'claude-opus-4-7';
 const DEFAULT_DASHSCOPE_MODEL = 'qwen-vl-max';
 const DEFAULT_BEDROCK_MODEL = 'anthropic.claude-sonnet-4-20250514';
 
+/** Effective VLM request timeout (SMART_CURATION_VLM_TIMEOUT_MS, default 60 s), for logs. */
+export function getVLMTimeoutMs(): number {
+  return readTimeoutMs();
+}
+
 function readTimeoutMs(): number {
   const raw = process.env.SMART_CURATION_VLM_TIMEOUT_MS;
   if (!raw) return DEFAULT_TIMEOUT_MS;

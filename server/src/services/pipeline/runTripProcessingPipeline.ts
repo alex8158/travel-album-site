@@ -26,7 +26,7 @@ import { runAiScreening } from '../aiImageScreener';
 import { runAiRefinement } from '../aiImageOptimizer';
 import { runAIReview, runAIFinalDedup, runSceneDedup } from '../smartCuration';
 import { runGlobalSimilarity } from '../smartCuration/globalSimilarity';
-import { isVLMAvailable } from '../smartCuration/vlmClient';
+import { isVLMAvailable, getVLMTimeoutMs } from '../smartCuration/vlmClient';
 import { reduce } from './resultReducer';
 import { runHighlightEvaluation } from '../highlightService';
 import { writeDecisions } from './resultWriter';
@@ -72,6 +72,39 @@ interface CollectRow {
 // ---------------------------------------------------------------------------
 
 type PythonResultsMap = Map<string, PythonAnalyzeResult>;
+
+// ---------------------------------------------------------------------------
+// reopenAutoTrashedImages — 重新处理 re-evaluates photos earlier runs auto-trashed
+// ---------------------------------------------------------------------------
+
+/** Trash reasons set by the user, never by an automatic stage. */
+export const USER_TRASH_REASONS: readonly string[] = ['manual', 'upload_cancelled'];
+
+/**
+ * Move this trip's automatically trashed images back to `active` so the run
+ * judges them again with the current rules. Photos the user trashed
+ * (`manual`, `upload_cancelled`) and trashed rows without a reason stay in the
+ * trash. Returns the previous reason per reopened id so the caller can put a
+ * photo back if its file cannot be read.
+ */
+export function reopenAutoTrashedImages(db: Database.Database, tripId: string): Map<string, string> {
+  const rows = db.prepare(
+    `SELECT id, trashed_reason FROM media_items
+      WHERE trip_id = ? AND media_type = 'image' AND status = 'trashed' AND trashed_reason IS NOT NULL`
+  ).all(tripId) as Array<{ id: string; trashed_reason: string }>;
+  const reopened = new Map<string, string>();
+  const stmt = db.prepare(
+    `UPDATE media_items SET status = 'active', trashed_reason = NULL WHERE id = ? AND status = 'trashed'`
+  );
+  db.transaction(() => {
+    for (const r of rows) {
+      const codes = r.trashed_reason.split(',').map((c) => c.trim());
+      if (codes.some((c) => USER_TRASH_REASONS.includes(c))) continue;
+      if (stmt.run(r.id).changes > 0) reopened.set(r.id, r.trashed_reason);
+    }
+  })();
+  return reopened;
+}
 
 // ---------------------------------------------------------------------------
 // collectInputs
@@ -473,6 +506,7 @@ export async function runTripProcessingPipeline(
   let contexts: ImageProcessContext[] = [];
   let dedupAssessment: DedupAssessment | null = null;
   const vlmCallStats = createVLMCallStatsTracker();
+  let reopened = new Map<string, string>();
 
   try {
     const pipelineStart = Date.now();
@@ -484,12 +518,33 @@ export async function runTripProcessingPipeline(
       `overexposureSubjectV=${PROCESS_THRESHOLDS.overexposureSubjectVThreshold}, overexposureSubjectS=${PROCESS_THRESHOLDS.overexposureSubjectSThreshold}, ` +
       `overexposureSevereTotalArea=${PROCESS_THRESHOLDS.overexposureSubjectSevereTotalAreaRatio}, ` +
       `dinov2Confirmed=${PROCESS_THRESHOLDS.dinov2ConfirmedThreshold}, dinov2GrayLow=${PROCESS_THRESHOLDS.dinov2GrayLowThreshold}, dinov2Dedup=${PROCESS_THRESHOLDS.dinov2DedupThreshold}, ` +
-      `clipConfirmed=${PROCESS_THRESHOLDS.clipConfirmedThreshold}, globalSimilarityTopK=${PROCESS_THRESHOLDS.globalSimilarityTopK}`
+      `clipConfirmed=${PROCESS_THRESHOLDS.clipConfirmedThreshold}, globalSimilarityTopK=${PROCESS_THRESHOLDS.globalSimilarityTopK}, ` +
+      `clear=${PROCESS_THRESHOLDS.clearThreshold}, vlmTimeoutMs=${getVLMTimeoutMs()}`
     );
     onProgress('collectInputs', 'start');
     let t0 = Date.now();
     try {
+      reopened = reopenAutoTrashedImages(db, tripId);
+      if (reopened.size > 0) {
+        console.log(`[pipeline] reopen: ${reopened.size} auto-trashed images moved back to active for re-evaluation (manual trash kept)`);
+      }
+    } catch (err) {
+      const msg = err instanceof Error ? err.message : String(err);
+      stageErrors.push({ stage: 'reopenAutoTrashed', error: msg });
+      console.error(`[pipeline] reopen auto-trashed FAILED: ${msg}`);
+    }
+    try {
       contexts = await collectInputs(tripId, tempCache);
+      // A reopened photo whose file cannot be read goes back to the trash with
+      // its previous reason instead of becoming a broken active photo.
+      const unreadable = contexts.filter((c) => !c.downloadOk && reopened.has(c.mediaId));
+      if (unreadable.length > 0) {
+        const back = db.prepare(`UPDATE media_items SET status = 'trashed', trashed_reason = ? WHERE id = ?`);
+        for (const c of unreadable) back.run(reopened.get(c.mediaId)!, c.mediaId);
+        contexts = contexts.filter((c) => !(unreadable.includes(c)));
+        contexts.forEach((c, i) => { c.index = i; });
+        console.warn(`[pipeline] reopen: ${unreadable.length} reopened images unreadable, returned to trash`);
+      }
       console.log(`[pipeline] collectInputs: ${contexts.length} images, ${contexts.filter(c => c.downloadOk).length} downloaded, ${Date.now() - t0}ms`);
       onProgress('collectInputs', 'complete', `${contexts.length} images collected`);
     } catch (err) {
@@ -668,12 +723,16 @@ export async function runTripProcessingPipeline(
     }
 
     // ---- Stage: aiReview (per-photo quality screening) ----
-    // First AI pass: each photo is judged independently against four hard
-    // tests (sharpness / subject exposure / composition / video value).
-    // Conservative fallback: any failed batch keeps all its photos.
+    // First AI pass: each photo is judged independently as an ordinary travel
+    // photo; only clear defects are trashed and an all-trash batch keeps its best photo.
+    // Conservative fallback: any failed batch keeps all its photos (timeouts counted
+    // separately as aiReviewTimedOutCount, "超时未审").
     onProgress('aiReview', 'start');
     t0 = Date.now();
     let aiReviewTrashedCount = 0;
+    let aiReviewTimedOutCount = 0;
+    let aiReviewFailedUnreviewedCount = 0;
+    let aiReviewKeptBestOfAllTrashCount = 0;
     try {
       const reviewResult = await runAIReview(tripId, {
         onProgress: (_stage, status, detail) => {
@@ -683,10 +742,15 @@ export async function runTripProcessingPipeline(
         tempCache,
       });
       aiReviewTrashedCount = reviewResult.totalTrashed;
+      aiReviewTimedOutCount = reviewResult.timedOutCount;
+      aiReviewFailedUnreviewedCount = reviewResult.failedUnreviewedCount;
+      aiReviewKeptBestOfAllTrashCount = reviewResult.keptBestOfAllTrashCount;
       console.log(
         `[pipeline] aiReview: ${reviewResult.totalTrashed} trashed from ` +
         `${reviewResult.totalProcessed} images, ${reviewResult.vlmCallsMade} VLM calls, ` +
-        `${reviewResult.vlmCallsFailed} batch failures, ${Date.now() - t0}ms`
+        `${reviewResult.vlmCallsFailed} batch failures, ${reviewResult.timedOutCount} timed out unreviewed (超时未审), ` +
+        `${reviewResult.failedUnreviewedCount} other unreviewed, ` +
+        `${reviewResult.keptBestOfAllTrashCount} kept as best of an all-trash batch, ${Date.now() - t0}ms`
       );
       onProgress('aiReview', 'complete', `${reviewResult.totalTrashed} trashed`);
     } catch (err) {
@@ -712,6 +776,7 @@ export async function runTripProcessingPipeline(
     onProgress('sceneDedup', 'start');
     t0 = Date.now();
     let sceneDedupTrashedCount = 0;
+    let sceneKeptIds: string[] = [];
     try {
       const sceneResult = await runSceneDedup(tripId, {
         onProgress: (_stage, status, detail) => {
@@ -721,6 +786,7 @@ export async function runTripProcessingPipeline(
         tempCache,
       });
       sceneDedupTrashedCount = sceneResult.totalTrashed;
+      sceneKeptIds = sceneResult.sceneKeptIds;
       console.log(
         `[pipeline] sceneDedup: ${sceneResult.totalTrashed} trashed from ` +
         `${sceneResult.totalProcessed} images, ${sceneResult.vlmCallsMade} VLM calls, ` +
@@ -1154,7 +1220,8 @@ export async function runTripProcessingPipeline(
     console.log(
       `[pipeline] ===== SUMMARY trip=${tripId} =====\n` +
       `  blur=${blurryDeletedCount}, overexposure=${overexposureDeletedCount}, dedup=${dedupDeletedCount},\n` +
-      `  globalSimilarity=${globalSimilarityTrashedCount}, aiReview=${aiReviewTrashedCount}, sceneDedup=${sceneDedupTrashedCount},\n` +
+      `  globalSimilarity=${globalSimilarityTrashedCount}, aiReview=${aiReviewTrashedCount}, aiReviewTimedOut=${aiReviewTimedOutCount}, sceneDedup=${sceneDedupTrashedCount},\n` +
+      `  reopenedAutoTrashed=${reopened.size},\n` +
       `  vlmStatus=${vlmStatus}, vlmCalls=${vlmCallStats.totalCalls}, vlmFailed=${vlmCallStats.failedCalls}, vlmParseFailures=${vlmCallStats.parseFailures},\n` +
       `  finalActive=${activeCount}, finalTrashed=${trashedCount}, total=${totalImages}`
     );
@@ -1167,7 +1234,7 @@ export async function runTripProcessingPipeline(
     // Auto-trigger highlight evaluation + tier selection (fire-and-forget)
     // This runs 精选 → 精华 → slideshow generation in the background
     if (activeCount >= 2) {
-      runHighlightEvaluation(tripId)
+      runHighlightEvaluation(tripId, { sceneKeptIds })
         .then((result) => {
           console.log(`[pipeline] Auto highlight evaluation completed: ${result.highlightCount} highlights selected`);
         })
@@ -1185,8 +1252,12 @@ export async function runTripProcessingPipeline(
       dedupDeletedCount,
       globalSimilarityTrashedCount,
       aiReviewTrashedCount,
+      aiReviewTimedOutCount,
+      aiReviewFailedUnreviewedCount,
+      aiReviewKeptBestOfAllTrashCount,
       sceneDedupTrashedCount,
       aiRefinementTrashedCount,
+      reopenedAutoTrashedCount: reopened.size,
       analyzedCount,
       optimizedCount,
       classifiedCount,

@@ -21,6 +21,7 @@ import { UnionFind } from './unionFind';
 import { PROCESS_THRESHOLDS } from '../dedupThresholds';
 import { getDb } from '../../database';
 import { clearHighlightTierForPhotos } from '../highlightService';
+import { buildSceneGuard } from './sceneGuard';
 
 // --- Interfaces ---
 
@@ -219,7 +220,10 @@ interface SurvivorRow {
  * Makes zero VLM calls — resolution is purely quality-score-based with
  * temporal proximity as gray-zone evidence.
  */
-export async function runSurvivorDedup(tripId: string): Promise<SurvivorDedupResult> {
+export async function runSurvivorDedup(
+  tripId: string,
+  options: { sceneKeptIds?: string[] } = {},
+): Promise<SurvivorDedupResult> {
   try {
     const db = getDb();
 
@@ -269,8 +273,16 @@ export async function runSurvivorDedup(tripId: string): Promise<SurvivorDedupRes
       return { trashedMediaIds: [], globalSimilarityAfterVlmDeletedCount: 0 };
     }
 
-    // 6. Cluster and resolve
-    const trashedIds = clusterAndResolve(eligiblePairs, survivors);
+    // 6. Cluster and resolve. Scene guard: photos sceneDedup kept as scene
+    //    representatives are never trashed here (their scene would lose its last photo).
+    const sceneGuard = buildSceneGuard(options.sceneKeptIds);
+    const resolved = clusterAndResolve(eligiblePairs, survivors);
+    const trashedIds = resolved.filter((id) => !sceneGuard.isProtected(id));
+    if (trashedIds.length < resolved.length) {
+      console.log(
+        `[survivorDedup] trip=${tripId} sceneGuard kept ${resolved.length - trashedIds.length} scene representative(s)`
+      );
+    }
 
     if (trashedIds.length === 0) {
       return { trashedMediaIds: [], globalSimilarityAfterVlmDeletedCount: 0 };

@@ -219,3 +219,26 @@ The criteria above are kept as written. The implementation they describe, `runAI
 #### Acknowledged Limitation
 
 Photos in different batches are never compared against each other in Phase 3. Two near-duplicates that happen to fall on either side of a batch boundary will both survive. This is an explicit cost-vs-coverage trade-off: full pairwise comparison would scale O(N²) in VLM calls. Batching by `created_at` order captures the dominant case (temporally adjacent burst shots).
+
+
+---
+
+## 2026-12 update (round 42, user items 1–4, approved 2026-12-09)
+
+Context: on the Ubuntu test album `test3` (26 photos) the old flow kept 3 photos and moved 23 to the trash: 17 false blur positives, an AI review batch that timed out, and the volleyball scene lost both photos. The user approved these changes. Current code is the reference; the ACs below are additions.
+
+**Local blur stage** (also see `pipeline-image-optimization` 需求 2): the Node blur score is `computeBlurScore` (long edge 1024, exact signed Laplacian, variance of the sharpest of 3×3 tiles, no CLAHE). `PROCESS_THRESHOLDS.blurThreshold` = 230 (below: obvious blur, auto-trash) and `clearThreshold` = 1000 (below: suspect, kept for the AI review). Env names unchanged (`BLUR_THRESHOLD`, `CLEAR_THRESHOLD`), but the scale is new: values tuned for the old score (15 / 50) must not be reused. `media_items.sharpness_score` now holds this score; `normalizeSharpness` divides by 45 000 so quality scores keep their previous weight.
+
+**Requirement 10 additions (AI review)**
+15. THE review prompt SHALL judge every photo as an ordinary travel photo of its own subject (street scenes, sports and games, sunsets and landscapes included) and SHALL NOT contain a trash quota or a default bias towards trashing.
+16. WHEN the VLM suggests trashing every photo of a batch with 2 or more photos, THE AI_Review_Engine SHALL keep the photo with the highest VLM `score` (then the highest local blur score) for review and count it in `keptBestOfAllTrashCount`.
+17. WHEN a batch's VLM request times out, THE AI_Review_Engine SHALL keep its photos unreviewed and report them separately (`timedOutCount`, pipeline `aiReviewTimedOutCount`, shown as 「AI 超时未审（已保留）」); other failures are `failedUnreviewedCount`. The debug report's batch `groupType` records `reviewed`, `reviewed_all_trash_kept_best`, `not_reviewed_timeout` or `not_reviewed_error`.
+
+**Scene guard (Phase 3 and later)**
+18. THE sceneDedup prompt SHALL prefer, within a cluster, the photo whose subject is clearly visible and least blocked.
+19. Photos sceneDedup keeps in a successfully evaluated batch (`sceneKeptIds`) are scene representatives. WHEN the highlight evaluation runs right after the pipeline, its similar-group trashing, the global survivor dedup and the AI overexposure flags SHALL NOT trash a scene representative. A stand-alone highlight evaluation has no guard. Cost: two near-duplicates that sceneDedup split across batches can both stay (see the Acknowledged Limitation above).
+
+**重新处理**
+20. WHEN a processing run starts, THE Pipeline SHALL move the trip's automatically trashed images back to `active` and evaluate them again; images trashed by the user (`manual`, `upload_cancelled`, also inside comma-joined reasons) and trashed rows without a reason SHALL stay in the trash. A reopened image whose file cannot be read SHALL go back to the trash with its previous reason.
+
+Evidence: `travel-album-acceptance/g21/20261102T023422Z/round42-blur-review/` (per-photo table, isolated runs A–B, generated samples, mutations).

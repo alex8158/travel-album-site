@@ -80,6 +80,12 @@ export interface SceneDedupResult {
   batchesProcessed: number;
   /** True when ML embeddings were available; false means we ran without smart merging. */
   embeddingsUsed: boolean;
+  /**
+   * Media ids the VLM kept in a successfully evaluated batch: one representative
+   * per scene (see sceneGuard.ts). Photos of failed or single-photo batches are
+   * not included because the VLM did not judge them.
+   */
+  sceneKeptIds: string[];
   debugReportPath: string;
 }
 
@@ -547,7 +553,9 @@ A "cluster" is 2 or more photos that show:
 Photos with no peer in this batch (cluster size 1) are KEPT automatically.
 
 STEP 2 — Within each cluster of size ≥ 2:
-Pick the ONE strongest photo (sharpest, best composition, best moment).
+Pick the ONE strongest photo (sharpest, best composition, best moment). Prefer the
+photo whose main subject is clearly visible and least blocked — no finger, phone,
+leaf or other object covering part of the frame or the subject.
 Trash ALL the others with reason "scene_redundant".
 
 ═══════════════════════════════════════════════════════════════
@@ -751,6 +759,7 @@ export async function runSceneDedup(
       vlmCallsFailed: 0,
       batchesProcessed: 0,
       embeddingsUsed: false,
+      sceneKeptIds: [],
       debugReportPath: '',
     };
   }
@@ -767,6 +776,7 @@ export async function runSceneDedup(
       vlmCallsFailed: 0,
       batchesProcessed: 0,
       embeddingsUsed: false,
+      sceneKeptIds: [],
       debugReportPath: '',
     };
   }
@@ -782,6 +792,7 @@ export async function runSceneDedup(
       vlmCallsFailed: 0,
       batchesProcessed: 0,
       embeddingsUsed: false,
+      sceneKeptIds: [],
       debugReportPath: '',
     };
   }
@@ -835,6 +846,7 @@ export async function runSceneDedup(
   let vlmCallsMade = 0;
   let vlmCallsFailed = 0;
   const decisions: CurationDecision[] = [];
+  const sceneKeptIds: string[] = [];
 
   // Process batches with concurrency (3 at a time) for speed.
   // VLM rate limit is handled by provider-level retry; 3 concurrent is safe for dashscope.
@@ -854,6 +866,9 @@ export async function runSceneDedup(
       try {
         batchDecisions = await evaluateBatch(batch, sharedTempCache ?? undefined);
         vlmCallsMade++;
+        for (const d of batchDecisions) {
+          if (d.decision === 'keep') sceneKeptIds.push(batch[d.candidateIndex].mediaId);
+        }
         if (vlmTracker) recordVLMSuccess(vlmTracker, 'sceneDedup');
       } catch (err) {
         vlmCallsFailed++;
@@ -962,6 +977,7 @@ export async function runSceneDedup(
     vlmCallsFailed,
     batchesProcessed: batches.length,
     embeddingsUsed,
+    sceneKeptIds,
     debugReportPath,
   };
 }

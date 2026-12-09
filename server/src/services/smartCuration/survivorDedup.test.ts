@@ -159,6 +159,21 @@ describe('runSurvivorDedup (task 4.6: database effects, early exits, errors)', (
     expect((getDb().prepare('SELECT COUNT(*) c FROM media_items WHERE trip_id = ?').get(trip) as { c: number }).c).toBe(6);
   });
 
+  it('scene guard: sceneDedup representatives are not trashed; photos sceneDedup did not judge still are', async () => {
+    const volleyball = insertMedia(trip, { sharp: 40 });              // e.g. test3 #06
+    const boatBeach = insertMedia(trip, { sharp: 90, offsetMs: 5_000 }); // e.g. test3 #08 (same embedding here)
+    const twinA = insertMedia(trip, { embedding: [0, 1, 0], sharp: 30 });
+    const twinB = insertMedia(trip, { embedding: [0, 1, 0], sharp: 80, offsetMs: 5_000 });
+    const res = await runSurvivorDedup(trip, { sceneKeptIds: [volleyball, boatBeach, twinB] });
+    expect(row(volleyball).status).toBe('active');
+    expect(row(boatBeach).status).toBe('active');
+    expect(res.trashedMediaIds).toEqual([twinA]); // twinA is not a scene representative
+    // without the guard the volleyball photo is merged into the boat-beach photo (old behaviour)
+    getDb().prepare("UPDATE media_items SET status = 'active', trashed_reason = NULL WHERE trip_id = ?").run(trip);
+    const res2 = await runSurvivorDedup(trip);
+    expect(res2.trashedMediaIds.sort()).toEqual([volleyball, twinA].sort());
+  });
+
   it('a database error is logged and reported as nothing trashed, never thrown', async () => {
     insertMedia(trip, {}); insertMedia(trip, {});
     const db = getDb();

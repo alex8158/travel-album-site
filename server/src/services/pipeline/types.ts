@@ -267,8 +267,16 @@ export interface PipelineResult {
   dedupDeletedCount: number;
   globalSimilarityTrashedCount: number;
   aiReviewTrashedCount: number;
+  /** Photos the AI review could not look at because the VLM request timed out (kept; "超时未审"). */
+  aiReviewTimedOutCount: number;
+  /** Photos the AI review could not look at for another reason (error / unparseable reply; kept). */
+  aiReviewFailedUnreviewedCount: number;
+  /** Review batches where the VLM suggested trashing every photo and the best one was kept. */
+  aiReviewKeptBestOfAllTrashCount: number;
   sceneDedupTrashedCount: number;
   aiRefinementTrashedCount: number;
+  /** Auto-trashed photos moved back to active at the start of this run to be re-evaluated. */
+  reopenedAutoTrashedCount: number;
   analyzedCount: number;
   optimizedCount: number;
   classifiedCount: number;

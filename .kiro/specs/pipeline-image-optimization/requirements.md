@@ -103,3 +103,8 @@
 4. WHEN 一个相似度组的图片数量不足以填满一个批次时，THE Pipeline SHALL 用其他小组或未分组的图片填充至批次上限，优先选择与该组相似度较高的图片
 5. IF DINOv2 嵌入向量不可用（Python 服务不可达或 dedup 阶段未运行），THEN THE Pipeline SHALL 回退到按上传时间排序的原有分批策略
 6. WHEN 预分组完成后，THE Pipeline SHALL 在日志中输出分组统计信息（总组数、最大组大小、未分组图片数）
+
+
+---
+
+**2026-12 update (round 42):** the Node blur score and thresholds changed (long edge 1024, signed Laplacian, sharpest 3×3 tile, no CLAHE; blur 230 / clear 1000 on the new scale). The blurry / suspect / clear handling in this spec is unchanged. Details and evidence: `smart-curation/requirements.md`, section "2026-12 update".

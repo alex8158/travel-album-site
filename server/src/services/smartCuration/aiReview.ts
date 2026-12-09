@@ -51,8 +51,24 @@ export interface AIReviewResult {
   totalTrashed: number;
   vlmCallsMade: number;
   vlmCallsFailed: number;
+  /** Photos kept unreviewed because their batch's VLM request timed out ("超时未审"). */
+  timedOutCount: number;
+  /** Photos kept unreviewed because their batch failed for another reason (error / unparseable). */
+  failedUnreviewedCount: number;
+  /** Batches where the VLM suggested trashing every photo; the best one was kept for review. */
+  keptBestOfAllTrashCount: number;
+  /** Media ids behind the counts above (for logs and the per-photo report). */
+  timedOutMediaIds: string[];
+  keptBestOfAllTrashMediaIds: string[];
   debugReportPath: string;
 }
+
+/** Per-batch outcome, also written as the batch's `groupType` in the debug report. */
+export type ReviewBatchStatus =
+  | 'reviewed'
+  | 'reviewed_all_trash_kept_best'
+  | 'not_reviewed_timeout'
+  | 'not_reviewed_error';
 
 export interface AIReviewOptions {
   onProgress?: (
@@ -106,6 +122,8 @@ interface BatchDecision {
   candidateIndex: number;
   decision: 'keep' | 'trash';
   reason: TrashReason | null;
+  /** Optional 1–10 overall quality from the VLM; null when absent or invalid. */
+  score?: number | null;
 }
 
 // ---------------------------------------------------------------------------
@@ -210,62 +228,41 @@ async function processInBatches<T, R>(
  * Build the per-photo review prompt. Each photo in the batch is judged
  * **independently** — there is no notion of "best of group" at this stage.
  *
- * The prompt explicitly preserves the underwater-photo handling instructions
- * so blue-tinted dive shots aren't penalised for color cast.
+ * Every kind of travel photo is judged as an ordinary travel photo of its own
+ * subject (streets, games, sunsets, landscapes, people, food, underwater …).
+ * There is no trash quota: keeping every photo of a batch is a valid answer.
+ * Underwater colour-cast guidance is kept so dive shots aren't penalised.
  */
 export function buildReviewPrompt(batchSize: number): string {
-  return `You are a strict photo editor preparing a travel slideshow video. Your reputation depends on rejecting any photo that would embarrass the slideshow on a large TV.
+  return `You are a photo editor helping a traveller pick photos for a travel album and slideshow. Remove only photos with a clear defect; keep the rest.
 
-You are shown ${batchSize} photos. **Judge each photo INDEPENDENTLY**. For each photo, ask: "Would I be proud to show this on a 65-inch TV for 3 seconds?"
+You are shown ${batchSize} photos. **Judge each photo INDEPENDENTLY, by what it actually shows.**
 
-CONTEXT FOR UNDERWATER/DIVING PHOTOS: Blue/green color cast on the BACKGROUND water is normal — that alone is NOT a reason to trash. But the **subject itself** still must be clearly visible.
+A travel album contains every kind of photo: street scenes, buildings, people, sports and games, beaches, sunsets and landscapes, food, animals, underwater and diving shots. Judge each photo as an ordinary travel photo of its own subject. A street view, a ball game or a sunset does not need a single close-up subject, and diving rules do not apply to land photos.
 
-═══════════════════════════════════════════════════════════════
-HARD-DELETE TESTS — apply each test independently. Any single failure → TRASH.
-═══════════════════════════════════════════════════════════════
-
-TEST 1 — SHARPNESS ("blurry"):
-  Look at the main subject. Can you trace its edges crisply? Can you see fine
-  details — eyes, scales, fins, texture? If the subject looks SOFT, MUSHY, or
-  SMEARED — even slightly — TRASH it. There is no "borderline keep" for sharpness.
-  A subject you can identify but not see clearly = TRASH.
-
-TEST 2 — SUBJECT EXPOSURE ("low_subject_quality"):
-  Look at ONLY the subject (ignore the background/water).
-  - Is the subject a dark silhouette where you cannot see its details/colors? → TRASH
-  - Are highlights on the subject blown to pure white with no texture? → TRASH
-    **CRITICAL for underwater flash photos**: If a white/light-colored subject
-    (nudibranch, anemone, coral) has areas that are PURE WHITE with ZERO texture
-    or detail visible, that is overexposure from flash — TRASH it. Compare: a
-    properly exposed white subject still shows subtle color gradients, patterns,
-    or surface texture. An overexposed one is a featureless white blob.
-  - Is the subject heavily cut off at frame edge or buried behind occlusion? → TRASH
-
-TEST 3 — COMPOSITION ("low_aesthetic_quality"):
-  - Can you identify ONE clear subject? If the photo is a chaotic mess of coral
-    with no focal point, TRASH.
-  - Is the framing badly off (subject crammed into a corner, wasted negative
-    space, tilted horizon)? TRASH.
-
-TEST 4 — VIDEO VALUE ("low_video_value"):
-  - Empty water, generic sand, plain coral with no creature, distant scenery
-    with no point of interest → TRASH. These are filler that bore the viewer.
-  - "It's a nice scene" is NOT enough. Slideshow photos must EARN their 3 seconds.
+UNDERWATER/DIVING PHOTOS: blue/green colour cast and haze in the water are normal and are NOT a reason to trash.
 
 ═══════════════════════════════════════════════════════════════
-ANTI-LENIENCY GUARD
+TRASH a photo only when one of these is CLEARLY true:
 ═══════════════════════════════════════════════════════════════
-- Default bias: TRASH. Only keep photos that pass ALL four tests cleanly.
-- "It's recognizable" is NOT a pass. The subject must be CLEARLY visible.
-- "It's a memorable moment" is NOT a pass. Memory ≠ slideshow quality.
-- If you find yourself trashing 0 photos in a batch of ${batchSize}, you are
-  almost certainly being too lenient. Re-examine each one with the four tests.
+
+"blurry": the main subject is visibly smeared by motion or out of focus at normal viewing size. Slight softness, water haze or grain is not enough.
+
+"low_subject_quality": the subject cannot be made out — a dark silhouette where detail was clearly intended, highlights blown to a featureless white blob, or most of the subject hidden or cut off (for example a finger or phone covering a large part of the frame).
+
+"low_aesthetic_quality": an accidental-looking frame with no discernible subject or composition (camera pointed at the ground, badly tilted, a chaotic jumble with nothing to look at).
+
+"low_video_value": a frame with nothing to look at at all (lens cover, pocket shot, plain sand or water with nothing in it). A wide landscape, sunset, beach, street or crowd scene IS a valid travel photo.
+
+When in doubt, KEEP. Keeping every photo in a batch is a perfectly good answer; there is no quota of photos to trash.
+
+Give every photo a "score" from 1 (worst) to 10 (best) for its overall quality as a travel photo.
 
 RESPOND IN THIS EXACT JSON FORMAT (one entry per photo, ordered to match the input):
 {
   "results": [
-    {"index": 0, "decision": "keep"},
-    {"index": 1, "decision": "trash", "reason": "blurry"},
+    {"index": 0, "decision": "keep", "score": 7},
+    {"index": 1, "decision": "trash", "reason": "blurry", "score": 2},
     ...
   ]
 }
@@ -348,9 +345,12 @@ export function parseReviewResponse(
     seen.add(idx);
 
     if (decision !== 'keep' && decision !== 'trash') return null;
-
+    const score =
+      typeof e.score === 'number' && Number.isFinite(e.score) && e.score >= 1 && e.score <= 10
+        ? e.score
+        : null;
     if (decision === 'keep') {
-      decisions[idx] = { candidateIndex: idx, decision: 'keep', reason: null };
+      decisions[idx] = { candidateIndex: idx, decision: 'keep', reason: null, score };
     } else {
       const reason = e.reason;
       if (typeof reason !== 'string') return null;
@@ -359,6 +359,7 @@ export function parseReviewResponse(
         candidateIndex: idx,
         decision: 'trash',
         reason: reason as TrashReason,
+        score,
       };
     }
   }
@@ -408,6 +409,40 @@ async function evaluateBatch(batch: CurationCandidate[], tempCache?: import('../
 }
 
 // ---------------------------------------------------------------------------
+// Whole-batch trash guard
+// ---------------------------------------------------------------------------
+
+/**
+ * When the VLM suggests trashing EVERY photo of a batch with 2+ photos, return
+ * the index (within the batch) of the photo to keep for review: highest VLM
+ * score, then highest local blur score, then the earliest photo. Returns null
+ * when at least one photo is already kept (or the batch has one photo).
+ */
+export function pickKeepForAllTrashBatch(
+  batch: CurationCandidate[],
+  decisions: BatchDecision[],
+): number | null {
+  if (batch.length < 2 || decisions.length !== batch.length) return null;
+  if (!decisions.every((d) => d.decision === 'trash')) return null;
+  let best = 0;
+  const key = (i: number): [number, number] => {
+    const d = decisions.find((x) => x.candidateIndex === i);
+    return [d?.score ?? -1, batch[i].sharpnessScore ?? -1];
+  };
+  for (let i = 1; i < batch.length; i++) {
+    const [s, q] = key(i);
+    const [bs, bq] = key(best);
+    if (s > bs || (s === bs && q > bq)) best = i;
+  }
+  return best;
+}
+
+function isTimeoutMessage(msg: string): boolean {
+  const lower = msg.toLowerCase();
+  return lower.includes('timeout') || lower.includes('timed out');
+}
+
+// ---------------------------------------------------------------------------
 // Main entry point
 // ---------------------------------------------------------------------------
 
@@ -448,6 +483,11 @@ export async function runAIReview(
       totalTrashed: 0,
       vlmCallsMade: 0,
       vlmCallsFailed: 0,
+      timedOutCount: 0,
+      failedUnreviewedCount: 0,
+      keptBestOfAllTrashCount: 0,
+      timedOutMediaIds: [],
+      keptBestOfAllTrashMediaIds: [],
       debugReportPath: '',
     };
   }
@@ -464,6 +504,11 @@ export async function runAIReview(
       totalTrashed: 0,
       vlmCallsMade: 0,
       vlmCallsFailed: 0,
+      timedOutCount: 0,
+      failedUnreviewedCount: 0,
+      keptBestOfAllTrashCount: 0,
+      timedOutMediaIds: [],
+      keptBestOfAllTrashMediaIds: [],
       debugReportPath: '',
     };
   }
@@ -492,7 +537,10 @@ export async function runAIReview(
   // Build CurationDecisions per photo. The decisions array stays ordered to
   // match `candidates`.
   const decisions: CurationDecision[] = [];
-
+  const batchStatuses: ReviewBatchStatus[] = [];
+  const timedOutMediaIds: string[] = [];
+  const keptBestOfAllTrashMediaIds: string[] = [];
+  let failedUnreviewedCount = 0;
   for (let b = 0; b < batches.length; b++) {
     const batch = batches[b];
     const baseIndex = b * BATCH_SIZE;
@@ -503,10 +551,28 @@ export async function runAIReview(
       vlmCallsMade++;
       if (vlmTracker) recordVLMSuccess(vlmTracker, 'aiReview');
       batchDecisions = result.value;
+      batchStatuses[b] = 'reviewed';
+      // No whole-batch wipe-outs: keep the best photo for review instead.
+      const keepIdx = pickKeepForAllTrashBatch(batch, batchDecisions);
+      if (keepIdx !== null) {
+        batchDecisions = batchDecisions.map((d) =>
+          d.candidateIndex === keepIdx ? { ...d, decision: 'keep' as const, reason: null } : d
+        );
+        batchStatuses[b] = 'reviewed_all_trash_kept_best';
+        keptBestOfAllTrashMediaIds.push(batch[keepIdx].mediaId);
+        console.log(
+          `[aiReview] Batch ${b + 1}/${totalBatches}: VLM suggested trashing all ${batch.length} photos; ` +
+          `kept the best one for review (mediaId=${batch[keepIdx].mediaId})`
+        );
+      }
     } else {
       vlmCallsFailed++;
       const msg =
         result.reason instanceof Error ? result.reason.message : String(result.reason);
+      const timedOut = !msg.toLowerCase().includes('parse') && isTimeoutMessage(msg);
+      batchStatuses[b] = timedOut ? 'not_reviewed_timeout' : 'not_reviewed_error';
+      if (timedOut) timedOutMediaIds.push(...batch.map((c) => c.mediaId));
+      else failedUnreviewedCount += batch.length;
       // Categorize failure for the shared tracker
       if (vlmTracker) {
         const lower = msg.toLowerCase();
@@ -524,7 +590,8 @@ export async function runAIReview(
         }
       }
       console.warn(
-        `[aiReview] Batch ${b + 1}/${totalBatches} failed, keeping all ${batch.length} photos: ${msg}`
+        `[aiReview] Batch ${b + 1}/${totalBatches} ${timedOut ? 'timed out' : 'failed'}, ` +
+        `keeping all ${batch.length} photos unreviewed: ${msg}`
       );
       // Conservative fallback — keep every photo in the batch.
       batchDecisions = batch.map((_, i) => ({
@@ -563,9 +630,11 @@ export async function runAIReview(
 
   // Debug report (uses the same writer as Phase 1; the
   // `groupId='review-batch-N'` lets you tell them apart in the report).
+  // groupType carries the batch outcome (reviewed / timed out / …) so the
+  // report shows which photos the VLM actually looked at.
   const groupSummaries: DebugReportGroupInput[] = batches.map((b, i) => ({
     groupId: `review-batch-${i + 1}`,
-    groupType: 'ungrouped',
+    groupType: batchStatuses[i] ?? 'not_reviewed_error',
     candidateCount: b.length,
   }));
 
@@ -587,18 +656,29 @@ export async function runAIReview(
   const totalKept = decisions.filter((d) => d.decision === 'keep').length;
   const totalTrashed = totalProcessed - totalKept;
 
+  const timedOutCount = timedOutMediaIds.length;
+  console.log(
+    `[aiReview] trip=${tripId} processed=${totalProcessed} trashed=${totalTrashed} kept=${totalKept} ` +
+    `timedOutUnreviewed=${timedOutCount} failedUnreviewed=${failedUnreviewedCount} ` +
+    `keptBestOfAllTrash=${keptBestOfAllTrashMediaIds.length}`
+  );
   onProgress(
     'aiReview',
     'complete',
-    `${totalTrashed} trashed / ${totalProcessed} processed`
+    `${totalTrashed} trashed / ${totalProcessed} processed` +
+      (timedOutCount > 0 ? ` / ${timedOutCount} 超时未审` : '')
   );
-
   return {
     totalProcessed,
     totalKept,
     totalTrashed,
     vlmCallsMade,
     vlmCallsFailed,
+    timedOutCount,
+    failedUnreviewedCount,
+    keptBestOfAllTrashCount: keptBestOfAllTrashMediaIds.length,
+    timedOutMediaIds,
+    keptBestOfAllTrashMediaIds,
     debugReportPath,
   };
 }

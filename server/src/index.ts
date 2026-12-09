@@ -1,4 +1,5 @@
 import 'dotenv/config';
+import { getVLMTimeoutMs } from './services/smartCuration/vlmClient';
 import express from 'express';
 import cors from 'cors';
 import path from 'path';
@@ -163,6 +164,7 @@ app.use(globalErrorHandler);
 
 app.listen(PORT, () => {
   console.log(`Server running on http://localhost:${PORT}`);
+  console.log(`[vlm] request timeout ${getVLMTimeoutMs()} ms (SMART_CURATION_VLM_TIMEOUT_MS)`);
 });
 
 export default app;

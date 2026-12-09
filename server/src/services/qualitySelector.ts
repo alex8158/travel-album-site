@@ -3,7 +3,7 @@ import fs from 'fs';
 import { getDb } from '../database';
 import type { MediaItem, QualityScore } from '../types';
 import { MediaItemRow, rowToMediaItem as baseRowToMediaItem } from '../helpers/mediaItemRow';
-import { computeSharpness } from './blurDetector';
+import { computeBlurScore } from './blurDetector';
 import { getStorageProvider } from '../storage/factory';
 import { batchMLQuality, isMLServiceAvailable } from './mlQualityService';
 import { removeTempDownloadCopySync } from '../helpers/tempDownloadCopy';
@@ -32,8 +32,15 @@ export const WEIGHTS: Record<string, number> = {
 // --- Pure normalization helpers (exported for testability) ---
 
 /** Normalize sharpness: min(laplacianVariance / 500, 1.0) */
+/**
+ * Divisor for photo blur scores (blurDetector.computeBlurScore, the value stored in
+ * media_items.sharpness_score). On the test3 album the new score is ~90× the old
+ * full-frame Laplacian (median ratio), so 500 × 90 keeps the weight sharpness had
+ * in quality_score before the blur-score change.
+ */
+export const SHARPNESS_NORMALIZER = 45_000;
 export function normalizeSharpness(variance: number): number {
-  return Math.min(variance / 500, 1.0);
+  return Math.min(variance / SHARPNESS_NORMALIZER, 1.0);
 }
 
 /** Normalize exposure: 1.0 - |mean - 128| / 128 */
@@ -187,7 +194,7 @@ export async function computeQualityScore(
 
     // Fallback: compute fresh
     if (rawSharpness == null) {
-      rawSharpness = await computeSharpness(imagePath);
+      rawSharpness = await computeBlurScore(imagePath);
     }
 
     sharpnessNorm = normalizeSharpness(rawSharpness);
@@ -480,7 +487,7 @@ export async function computeMLEnhancedQuality(
           const fileStat = await fs.promises.stat(imagePaths[i]);
           fileSizeNorm = normalizeFileSize(fileStat.size);
           // Compute Laplacian sharpness for quality ranking
-          const sharpnessScore = await computeSharpness(imagePaths[i]);
+          const sharpnessScore = await computeBlurScore(imagePaths[i]);
           sharpnessNorm = normalizeSharpness(sharpnessScore);
         } catch { /* use defaults */ }
 

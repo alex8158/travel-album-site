@@ -108,8 +108,11 @@ export interface ProcessThresholds {
 
 export const PROCESS_THRESHOLDS: Readonly<ProcessThresholds> = Object.freeze({
   // Blur
-  blurThreshold:          env('BLUR_THRESHOLD', 15),
-  clearThreshold:         env('CLEAR_THRESHOLD', 50),
+  // Node blur score (blurDetector.computeBlurScore: long edge 1024, signed Laplacian,
+  // sharpest 3x3 tile). Calibrated 2026-12 on the test3 album (26 photos) plus generated
+  // defocus / motion-blur samples: < 230 = obvious blur (auto-trash), 230–1000 = suspect.
+  blurThreshold:          env('BLUR_THRESHOLD', 230),
+  clearThreshold:         env('CLEAR_THRESHOLD', 1000),
   musiqBlurThreshold:     env('MUSIQ_BLUR_THRESHOLD', 25),
 
   // Dedup (hash / structural)

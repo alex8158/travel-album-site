@@ -21,6 +21,8 @@ export interface ProcessResult {
   compiledCount: number;
   failedCount: number;
   coverImageId?: string | null;
+  /** Photos the AI review could not look at because the request timed out (kept). */
+  aiReviewTimedOutCount?: number;
 }
 
 export interface ProcessTriggerProps {
@@ -283,6 +285,9 @@ export default function ProcessTrigger({ tripId, autoStart, onProcessed }: Proce
         <div aria-label="处理摘要">
           <p>模糊删除：{result.blurryDeletedCount} 张</p>
           <p>去重删除：{result.dedupDeletedCount} 张</p>
+          {typeof result.aiReviewTimedOutCount === 'number' && result.aiReviewTimedOutCount > 0 && (
+            <p>AI 超时未审（已保留）：{result.aiReviewTimedOutCount} 张</p>
+          )}
           <p>分析成功：{result.analyzedCount} 张</p>
           <p>优化成功：{result.optimizedCount} 张</p>
           <p>分类成功：{result.classifiedCount} 张</p>

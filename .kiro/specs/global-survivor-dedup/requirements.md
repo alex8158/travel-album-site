@@ -112,3 +112,8 @@ The stage reuses existing DINOv2 embeddings (already stored in the database), ex
 2. WHEN only one Survivor remains after similar-group trashing, THE Global_Survivor_Dedup_Stage SHALL complete immediately without trashing any photos.
 3. WHEN the Global_Survivor_Dedup_Stage encounters an unexpected error, THE Global_Survivor_Dedup_Stage SHALL log the error and allow the Highlight_Evaluation_Flow to continue to overexposure trashing with zero photos trashed by this stage.
 4. THE Global_Survivor_Dedup_Stage SHALL NOT trash a photo that has already been trashed (status != 'active') by a prior step in the same evaluation run.
+
+
+---
+
+**2026-12 update (round 42):** when the highlight evaluation is started by the pipeline it passes sceneDedup's kept photos (`sceneKeptIds`); this stage does not trash those scene representatives (other cluster members are resolved as before). Details: `smart-curation/requirements.md`, "2026-12 update", AC 19.

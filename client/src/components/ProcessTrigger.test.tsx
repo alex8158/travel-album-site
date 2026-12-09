@@ -191,6 +191,56 @@ describe('ProcessTrigger', () => {
     });
 
     expect(screen.getByText(/模糊删除：1 张/)).toBeDefined();
+    expect(screen.queryByText(/超时未审/)).toBeNull();
+  });
+  it('shows the AI review timeout count (超时未审) when the result has one', async () => {
+    const onProcessed = vi.fn();
+    const user = userEvent.setup({ advanceTimers: vi.advanceTimersByTime });
+
+    let pollCount = 0;
+    mockAuthFetch.mockImplementation((url: string, opts?: RequestInit) => {
+      if (typeof url === 'string' && url.includes('/active-job')) {
+        return notFoundResponse();
+      }
+      if (typeof url === 'string' && url.includes('/process-jobs') && opts?.method === 'POST') {
+        return jsonResponse({ jobId: 'job-1', status: 'queued' });
+      }
+      if (typeof url === 'string' && url.match(/\/process-jobs\/job-1$/) ) {
+        pollCount++;
+        if (pollCount >= 2) {
+          return jsonResponse({
+            id: 'job-1', tripId: 'trip-1', status: 'completed',
+            currentStep: 'cover', percent: 100, processed: 10, total: 10,
+          });
+        }
+        return jsonResponse({
+          id: 'job-1', tripId: 'trip-1', status: 'running',
+          currentStep: 'classify', percent: 10, processed: 2, total: 10,
+        });
+      }
+      if (typeof url === 'string' && url.includes('/process-jobs/job-1/result')) {
+        return jsonResponse({ ...mockResult, aiReviewTimedOutCount: 5 });
+      }
+      return notFoundResponse();
+    });
+
+    render(<ProcessTrigger tripId="trip-1" onProcessed={onProcessed} />);
+    await act(async () => { await vi.advanceTimersByTimeAsync(10); });
+
+    await user.click(screen.getByRole('button', { name: '开始处理' }));
+
+    // Wait for POST + first poll
+    await act(async () => { await vi.advanceTimersByTimeAsync(100); });
+
+    // Advance to trigger second poll (completed)
+    await act(async () => { await vi.advanceTimersByTimeAsync(2100); });
+
+    // Should have fetched result and called onProcessed
+    await waitFor(() => {
+      expect(onProcessed).toHaveBeenCalled();
+    });
+
+    expect(screen.getByText('AI 超时未审（已保留）：5 张')).toBeDefined();
   });
 
   it('stops polling and shows error on failed status', async () => {

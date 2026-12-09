@@ -16,22 +16,23 @@ const LAPLACIAN_KERNEL = {
   kernel: [0, 1, 0, 1, -4, 1, 0, 1, 0],
 };
 
-export const DEFAULT_BLUR_THRESHOLD = 15;   // < 15 → blurry (明显糊)
-export const DEFAULT_CLEAR_THRESHOLD = 50;  // >= 50 → clear, 15~50 → suspect
-
+/**
+ * Thresholds for the Python analyze.py blur score (passed to the Python analyzer only).
+ * The Node blur score below has its own scale; its thresholds live in
+ * PROCESS_THRESHOLDS.blurThreshold / clearThreshold (env BLUR_THRESHOLD / CLEAR_THRESHOLD).
+ */
+export const DEFAULT_BLUR_THRESHOLD = 15;   // Python scale: < 15 → blurry
+export const DEFAULT_CLEAR_THRESHOLD = 50;  // Python scale: >= 50 → clear, 15~50 → suspect
 export type BlurStatus = 'clear' | 'suspect' | 'blurry';
-
 export interface BlurDetectOptions {
-  blurThreshold?: number;   // default 15 — sharpnessScore < blurThreshold = blurry
-  clearThreshold?: number;  // default 50 — sharpnessScore >= clearThreshold = clear
+  blurThreshold?: number;   // default PROCESS_THRESHOLDS.blurThreshold — score < blurThreshold = blurry
+  clearThreshold?: number;  // default PROCESS_THRESHOLDS.clearThreshold — score >= clearThreshold = clear
 }
-
 export interface BlurResult {
   mediaId: string;
   sharpnessScore: number;
   blurStatus: BlurStatus;
 }
-
 export interface BlurDeleteLog {
   mediaId: string;
   filename: string;
@@ -39,45 +40,28 @@ export interface BlurDeleteLog {
   reason: string;
   deletedAt: string;
 }
-
 export interface BlurDetectResult {
   blurryCount: number;
   suspectCount: number;
   deleteLogs: BlurDeleteLog[];
   results: BlurResult[];
 }
-
 /**
- * Compute the sharpness score of an image using Laplacian variance.
- * Tries CLAHE brightness normalization first to prevent dark/bright images
- * from being falsely classified as blurry. Falls back to plain Laplacian
- * if CLAHE is not supported by the current libvips/sharp version.
+ * Plain Laplacian variance over the whole image at its own resolution.
+ * Used for video frames (videoAnalyzer) whose thresholds are on this scale.
+ * Photos use computeBlurScore instead.
+ *
+ * There is deliberately no CLAHE step: in sharp 0.33.5 / libvips 8.15.3 the
+ * CLAHE + convolve pipeline always failed (hist_local needs uchar input) and
+ * the old code silently fell back to this plain Laplacian, so dropping it keeps
+ * today's numbers while making the algorithm the same on every libvips build.
  */
 export async function computeSharpness(imagePath: string): Promise<number> {
-  let data: Buffer;
-  let info: { width: number; height: number };
-
-  try {
-    // Try with CLAHE normalization (preferred — matches Python analyze.py)
-    const result = await sharp(imagePath, { failOn: 'none' })
-      .grayscale()
-      .clahe({ width: 3, height: 3, maxSlope: 3 })
-      .convolve(LAPLACIAN_KERNEL)
-      .raw()
-      .toBuffer({ resolveWithObject: true });
-    data = result.data;
-    info = result.info;
-  } catch {
-    // CLAHE not supported — fall back to plain grayscale Laplacian
-    const result = await sharp(imagePath, { failOn: 'none' })
-      .grayscale()
-      .convolve(LAPLACIAN_KERNEL)
-      .raw()
-      .toBuffer({ resolveWithObject: true });
-    data = result.data;
-    info = result.info;
-  }
-
+  const { data, info } = await sharp(imagePath, { failOn: 'none' })
+    .grayscale()
+    .convolve(LAPLACIAN_KERNEL)
+    .raw()
+    .toBuffer({ resolveWithObject: true });
   const pixelCount = info.width * info.height;
   let sum = 0;
   let sumSq = 0;
@@ -89,57 +73,68 @@ export async function computeSharpness(imagePath: string): Promise<number> {
   const mean = sum / pixelCount;
   return sumSq / pixelCount - mean * mean;
 }
-
+/** Long edge (px) the photo is scaled down to before the blur score is computed. */
+export const BLUR_ANALYSIS_LONG_EDGE = 1024;
+/** The frame is split into BLUR_TILE_GRID × BLUR_TILE_GRID tiles; the sharpest tile is the score. */
+export const BLUR_TILE_GRID = 3;
 /**
- * Compute sharpness on the center 50% crop of the image.
- * This catches subject-out-of-focus cases where background texture
- * inflates the full-frame Laplacian score.
+ * Variance of the signed Laplacian of each tile of an 8-bit grey image.
+ * The Laplacian is computed exactly in JS (no clipping of negative or large
+ * responses, unlike an 8-bit convolve). Border pixels are skipped.
  */
-export async function computeCenterSharpness(imagePath: string): Promise<number> {
-  const meta = await sharp(imagePath, { failOn: 'none' }).metadata();
-  const w = meta.width ?? 256;
-  const h = meta.height ?? 256;
-  const cropW = Math.round(w * 0.5);
-  const cropH = Math.round(h * 0.5);
-  const left = Math.round((w - cropW) / 2);
-  const top = Math.round((h - cropH) / 2);
-
-  let data: Buffer;
-  let info: { width: number; height: number };
-
-  try {
-    const result = await sharp(imagePath, { failOn: 'none' })
-      .extract({ left, top, width: cropW, height: cropH })
-      .grayscale()
-      .clahe({ width: 3, height: 3, maxSlope: 3 })
-      .convolve(LAPLACIAN_KERNEL)
-      .raw()
-      .toBuffer({ resolveWithObject: true });
-    data = result.data;
-    info = result.info;
-  } catch {
-    const result = await sharp(imagePath, { failOn: 'none' })
-      .extract({ left, top, width: cropW, height: cropH })
-      .grayscale()
-      .convolve(LAPLACIAN_KERNEL)
-      .raw()
-      .toBuffer({ resolveWithObject: true });
-    data = result.data;
-    info = result.info;
+export function tileLaplacianVariances(grey: Uint8Array, width: number, height: number, grid = BLUR_TILE_GRID): number[] {
+  const tw = Math.floor(width / grid);
+  const th = Math.floor(height / grid);
+  const out: number[] = [];
+  for (let ty = 0; ty < grid; ty++) {
+    for (let tx = 0; tx < grid; tx++) {
+      const y0 = Math.max(1, ty * th);
+      const y1 = Math.min(height - 1, ty === grid - 1 ? height : (ty + 1) * th);
+      const x0 = Math.max(1, tx * tw);
+      const x1 = Math.min(width - 1, tx === grid - 1 ? width : (tx + 1) * tw);
+      let sum = 0;
+      let sumSq = 0;
+      let n = 0;
+      for (let y = y0; y < y1; y++) {
+        const row = y * width;
+        for (let x = x0; x < x1; x++) {
+          const i = row + x;
+          const v = grey[i - 1] + grey[i + 1] + grey[i - width] + grey[i + width] - 4 * grey[i];
+          sum += v;
+          sumSq += v * v;
+          n++;
+        }
+      }
+      if (n === 0) { out.push(0); continue; }
+      const mean = sum / n;
+      out.push(sumSq / n - mean * mean);
+    }
   }
-
-  const pixelCount = info.width * info.height;
-  let sum = 0;
-  let sumSq = 0;
-  for (let i = 0; i < pixelCount; i++) {
-    const v = data[i];
-    sum += v;
-    sumSq += v * v;
-  }
-  const mean = sum / pixelCount;
-  return sumSq / pixelCount - mean * mean;
+  return out;
 }
-
+/**
+ * Blur score of a photo (higher = sharper):
+ *   1. scale down to a long edge of BLUR_ANALYSIS_LONG_EDGE px (never enlarged),
+ *      so the score does not depend on the camera's megapixels or sensor noise;
+ *   2. grey, exact signed Laplacian;
+ *   3. score = variance of the sharpest of the 3×3 tiles, so a sharp subject
+ *      next to empty water or sky is not penalised.
+ * Thresholds: PROCESS_THRESHOLDS.blurThreshold / clearThreshold.
+ */
+export async function computeBlurScore(imagePath: string): Promise<number> {
+  const { data, info } = await sharp(imagePath, { failOn: 'none' })
+    .resize(BLUR_ANALYSIS_LONG_EDGE, BLUR_ANALYSIS_LONG_EDGE, { fit: 'inside', withoutEnlargement: true })
+    .grayscale()
+    .raw()
+    .toBuffer({ resolveWithObject: true });
+  if (info.channels !== 1) {
+    throw new Error(`computeBlurScore: expected 1 grey channel, got ${info.channels}`);
+  }
+  if (info.width < 3 * BLUR_TILE_GRID || info.height < 3 * BLUR_TILE_GRID) {
+    throw new Error(`computeBlurScore: image too small (${info.width}x${info.height})`);
+  }
+  return Math.max(...tileLaplacianVariances(data, info.width, info.height));
+}
 /**
  * Classify blur status based on sharpness variance and dual thresholds.
  * sharpnessScore < blurThreshold → blurry
@@ -171,7 +166,7 @@ export async function classifyBlurDual(
   clearThreshold: number,
   musiqBlurThreshold = 30  // MUSIQ score below 30 = likely genuinely bad quality
 ): Promise<{ blurStatus: BlurStatus; sharpnessScore: number; musiqScore: number | null }> {
-  const sharpnessScore = await computeSharpness(imagePath);
+  const sharpnessScore = await computeBlurScore(imagePath);
 
   // If clearly sharp by Laplacian, no need for ML check
   if (sharpnessScore >= clearThreshold) {
@@ -206,13 +201,10 @@ export async function classifyBlurDual(
 }
 
 /**
- * Pure CPU blur assessment using full-frame + center-crop Laplacian.
- * MUSIQ is NOT used for blur deletion — only for quality scoring elsewhere.
- *
- * Takes min(fullFrame, centerCrop) to catch subject-out-of-focus:
- * - final < 30 → blurry
- * - 30 ~ 80 → suspect
- * - >= 80 → clear
+ * Pure CPU blur assessment with computeBlurScore (MUSIQ is NOT used for blur deletion).
+ *   score < blurThreshold                  → blurry (obvious blur, auto-trashed by the pipeline)
+ *   blurThreshold <= score < clearThreshold → suspect (kept; the AI review judges it)
+ *   score >= clearThreshold                → clear
  */
 export async function assessBlur(
   imagePath: string,
@@ -220,16 +212,12 @@ export async function assessBlur(
   clearThreshold = PROCESS_THRESHOLDS.clearThreshold,
 ): Promise<BlurAssessment> {
   try {
-    const fullScore = await computeSharpness(imagePath);
-    const centerScore = await computeCenterSharpness(imagePath);
-    const finalScore = Math.min(fullScore, centerScore);
-
-    const blurStatus: BlurStatus = finalScore < blurThreshold ? 'blurry'
-      : finalScore < clearThreshold ? 'suspect'
+    const score = await computeBlurScore(imagePath);
+    const blurStatus: BlurStatus = score < blurThreshold ? 'blurry'
+      : score < clearThreshold ? 'suspect'
       : 'clear';
-
     return {
-      sharpnessScore: finalScore,
+      sharpnessScore: score,
       blurStatus,
       source: 'node',
     };
@@ -243,7 +231,6 @@ export async function assessBlur(
     };
   }
 }
-
 interface MediaItemRow {
   id: string;
   file_path: string;
@@ -252,11 +239,12 @@ interface MediaItemRow {
 }
 
 /**
- * Detect blurry images in a trip using dual-threshold three-tier classification.
+ * Detect blurry images in a trip using dual-threshold three-tier classification
+ * (assessBlur; thresholds default to PROCESS_THRESHOLDS).
  *
- * - variance < blurThreshold (15) → blurry → trashed
- * - blurThreshold <= variance < clearThreshold (50) → suspect → active, marked
- * - variance >= clearThreshold (50) → clear
+ * - score < blurThreshold → blurry → trashed
+ * - blurThreshold <= score < clearThreshold → suspect → active, marked
+ * - score >= clearThreshold → clear
  *
  * On computation error: blur_status = 'suspect', processing_error appended.
  */
@@ -264,8 +252,8 @@ export async function detectBlurry(
   tripId: string,
   options?: BlurDetectOptions
 ): Promise<BlurDetectResult> {
-  const blurThreshold = options?.blurThreshold ?? DEFAULT_BLUR_THRESHOLD;
-  const clearThreshold = options?.clearThreshold ?? DEFAULT_CLEAR_THRESHOLD;
+  const blurThreshold = options?.blurThreshold ?? PROCESS_THRESHOLDS.blurThreshold;
+  const clearThreshold = options?.clearThreshold ?? PROCESS_THRESHOLDS.clearThreshold;
 
   const db = getDb();
   const storageProvider = getStorageProvider();
@@ -294,7 +282,7 @@ export async function detectBlurry(
     try {
       const localPath = await storageProvider.downloadToTemp(row.file_path);
 
-      // Use full-frame + center-crop Laplacian (no MUSIQ dependency for deletion)
+      // Node blur score (no MUSIQ dependency for deletion)
       const assessment = await assessBlur(localPath, blurThreshold, clearThreshold);
       sharpnessScore = assessment.sharpnessScore ?? 0;
       blurStatus = assessment.blurStatus;

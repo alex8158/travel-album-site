@@ -1,4 +1,5 @@
 import { useState, useEffect, useRef, useCallback, useMemo, FormEvent } from 'react';
+import { formatTrashedReason } from '../trashReasons';
 import { useParams, Link } from 'react-router-dom';
 import Lightbox from '../components/Lightbox';
 import ImageEditor from '../components/ImageEditor';
@@ -53,12 +54,6 @@ const CATEGORY_LABELS: Record<CategoryTab, string> = {
 
 const CATEGORY_TABS: CategoryTab[] = ['all', 'landscape', 'animal', 'people', 'other'];
 
-const TRASHED_REASON_MAP: Record<string, string> = {
-  blur: '模糊',
-  duplicate: '重复',
-  manual: '手动',
-  overexposure: '曝光过度',
-};
 
 interface GroupMemberImage {
   id: string;
@@ -2001,7 +1996,7 @@ export default function MyGalleryPage() {
                     {item.originalFilename}
                   </div>
                   <div style={{ fontSize: '0.75rem', color: '#e74c3c', marginTop: '4px' }}>
-                    原因: {item.trashedReason.split(',').map(r => TRASHED_REASON_MAP[r.trim()] || r.trim()).join('、')}
+                    原因: {formatTrashedReason(item.trashedReason)}
                   </div>
                   <button
                     onClick={() => handleRestore(item.id)}

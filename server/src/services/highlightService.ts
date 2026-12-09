@@ -71,6 +71,13 @@ export interface HighlightServiceOptions {
    * @param totalBatches 该次评估的 batch 总数
    */
   onProgress?: (batchIndex: number, totalBatches: number) => void;
+  /**
+   * Scene guard from the pipeline run that triggered this evaluation: the photos
+   * sceneDedup kept as scene representatives (see smartCuration/sceneGuard.ts).
+   * Similar-group, survivor-dedup and AI-overexposure trashing do not remove them,
+   * so every scene keeps a photo. Absent for a stand-alone evaluation.
+   */
+  sceneKeptIds?: string[];
 }
 
 // ---------------------------------------------------------------------------
@@ -125,6 +132,7 @@ export function createBatches<T extends BatchablePhoto>(
 // Provider cascade & batch evaluation
 // ---------------------------------------------------------------------------
 
+import { buildSceneGuard } from './smartCuration/sceneGuard';
 import {
   detectConfiguredProviders,
   ProviderConfig,
@@ -1337,6 +1345,7 @@ export async function runHighlightEvaluation(
     //     For each similar group, keep only the bestId; trash the rest.
     let similarGroupTrashedCount = 0;
     const similarGroupTrashedIds: string[] = [];
+    const sceneGuard = buildSceneGuard(options.sceneKeptIds);
     if (allSimilarGroups.length > 0) {
       const trashStmt = db.prepare(
         `UPDATE media_items
@@ -1347,9 +1356,17 @@ export async function runHighlightEvaluation(
              END
          WHERE id = ? AND status = 'active'`
       );
+      let sceneGuardSkipped = 0;
       for (const sg of allSimilarGroups) {
         for (const memberId of sg.memberIds) {
           if (memberId !== sg.bestId) {
+            if (sceneGuard.isProtected(memberId)) {
+              // sceneDedup kept this photo as its scene's representative (its
+              // same-scene twins are already trashed) — trashing it would leave
+              // the scene with no photo.
+              sceneGuardSkipped++;
+              continue;
+            }
             const info = trashStmt.run(memberId);
             if (info.changes > 0) {
               similarGroupTrashedCount++;
@@ -1357,6 +1374,12 @@ export async function runHighlightEvaluation(
             }
           }
         }
+      }
+      if (sceneGuardSkipped > 0) {
+        console.log(
+          `[highlightService] trip=${tripId} sceneGuard kept ${sceneGuardSkipped} similar-group photo(s) ` +
+          `that sceneDedup kept as scene representatives`
+        );
       }
       // Cascade: clear is_highlight_tier for trashed photos (subset invariant)
       if (similarGroupTrashedIds.length > 0) {
@@ -1371,7 +1394,7 @@ export async function runHighlightEvaluation(
     let globalSimilarityAfterVlmDeletedCount = 0;
     try {
       const { runSurvivorDedup } = await import('./smartCuration/survivorDedup');
-      const dedupResult = await runSurvivorDedup(tripId);
+      const dedupResult = await runSurvivorDedup(tripId, { sceneKeptIds: options.sceneKeptIds });
       globalSimilarityAfterVlmDeletedCount = dedupResult.globalSimilarityAfterVlmDeletedCount;
     } catch (err) {
       console.error(`[highlightService] Global survivor dedup error: ${err}`);
@@ -1390,7 +1413,15 @@ export async function runHighlightEvaluation(
          WHERE id = ? AND status = 'active'`
       );
       const overexposedTrashedIds: string[] = [];
-      for (const photoId of allOverexposedIds) {
+      const guarded = allOverexposedIds.filter((id) => sceneGuard.isProtected(id));
+      if (guarded.length > 0) {
+        // The AI review already judged exposure; a scene representative stays so
+        // its scene keeps a photo.
+        console.log(
+          `[highlightService] trip=${tripId} sceneGuard kept ${guarded.length} overexposure-flagged scene representative(s)`
+        );
+      }
+      for (const photoId of allOverexposedIds.filter((id) => !sceneGuard.isProtected(id))) {
         const info = trashOverexposedStmt.run(photoId);
         if (info.changes > 0) {
           overexposedTrashedCount++;
