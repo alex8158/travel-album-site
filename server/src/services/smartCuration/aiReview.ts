@@ -115,6 +115,7 @@ interface MediaRow {
   width: number | null;
   height: number | null;
   sharpness_score: number | null;
+  blur_status: string | null;
 }
 
 interface BatchDecision {
@@ -130,11 +131,16 @@ interface BatchDecision {
 // DB / candidates loading
 // ---------------------------------------------------------------------------
 
-function loadActiveCandidates(tripId: string): CurationCandidate[] {
+/**
+ * Active photos of the trip, plus the ids the local blur check marked `suspect`
+ * (score between blurThreshold and clearThreshold): the review prompt asks the
+ * VLM to check their sharpness closely.
+ */
+function loadActiveCandidates(tripId: string): { candidates: CurationCandidate[]; suspectIds: Set<string> } {
   const db = getDb();
   const rows = db
     .prepare(
-      `SELECT id, file_path, original_filename, file_size, width, height, sharpness_score
+      `SELECT id, file_path, original_filename, file_size, width, height, sharpness_score, blur_status
          FROM media_items
         WHERE trip_id = ?
           AND media_type = 'image'
@@ -142,8 +148,8 @@ function loadActiveCandidates(tripId: string): CurationCandidate[] {
         ORDER BY created_at ASC`
     )
     .all(tripId) as MediaRow[];
-
-  return rows.map((r) => ({
+  const suspectIds = new Set(rows.filter((r) => r.blur_status === 'suspect').map((r) => r.id));
+  const candidates = rows.map((r) => ({
     mediaId: r.id,
     filePath: r.file_path,
     originalFilename: r.original_filename,
@@ -152,6 +158,7 @@ function loadActiveCandidates(tripId: string): CurationCandidate[] {
     height: r.height,
     sharpnessScore: r.sharpness_score,
   }));
+  return { candidates, suspectIds };
 }
 
 /**
@@ -233,14 +240,18 @@ async function processInBatches<T, R>(
  * There is no trash quota: keeping every photo of a batch is a valid answer.
  * Underwater colour-cast guidance is kept so dive shots aren't penalised.
  */
-export function buildReviewPrompt(batchSize: number): string {
+export function buildReviewPrompt(batchSize: number, suspectIndices: readonly number[] = []): string {
+  const suspectBlock = suspectIndices.length === 0 ? '' : `
+SHARPNESS CHECK: the automatic sharpness check could not confirm that the photo(s) at index ${suspectIndices.join(', ')} are sharp. For these, look closely at the fine detail of the main subject (edges, patterns, spines, texture): if it looks soft, smudged or slightly smeared rather than crisp, trash it as "blurry". Keep it only if that detail is clearly crisp.
+`;
   return `You are a photo editor helping a traveller pick photos for a travel album and slideshow. Remove only photos with a clear defect; keep the rest.
 
 You are shown ${batchSize} photos. **Judge each photo INDEPENDENTLY, by what it actually shows.**
 
 A travel album contains every kind of photo: street scenes, buildings, people, sports and games, beaches, sunsets and landscapes, food, animals, underwater and diving shots. Judge each photo as an ordinary travel photo of its own subject. A street view, a ball game or a sunset does not need a single close-up subject, and diving rules do not apply to land photos.
 
-UNDERWATER/DIVING PHOTOS: blue/green colour cast and haze in the water are normal and are NOT a reason to trash.
+UNDERWATER/DIVING PHOTOS: blue/green colour cast and haze in the water are normal and are NOT a reason to trash. But an underwater photo needs a clear main subject: a creature, a diver, or one specific coral colony, sea fan or sponge that clearly stands out from its surroundings by its shape or colour. Rock or reef surfaces covered with algae, encrusting growth, rubble or sand are NOT a subject, even when they fill the frame: a frame that only shows rock, reef, coral rubble or sand is "low_video_value", and so is a frame where the only creature is too small or unclear to make out.
+${suspectBlock}
 
 ═══════════════════════════════════════════════════════════════
 TRASH a photo only when one of these is CLEARLY true:
@@ -254,7 +265,7 @@ TRASH a photo only when one of these is CLEARLY true:
 
 "low_video_value": a frame with nothing to look at at all (lens cover, pocket shot, plain sand or water with nothing in it). A wide landscape, sunset, beach, street or crowd scene IS a valid travel photo.
 
-When in doubt, KEEP. Keeping every photo in a batch is a perfectly good answer; there is no quota of photos to trash.
+Apart from the rules above, when in doubt, KEEP. Keeping every photo in a batch is a perfectly good answer; there is no quota of photos to trash.
 
 Give every photo a "score" from 1 (worst) to 10 (best) for its overall quality as a travel photo.
 
@@ -377,7 +388,11 @@ export function parseReviewResponse(
  * unparseable response) the function throws — the caller turns that into the
  * conservative "keep all in this batch" outcome.
  */
-async function evaluateBatch(batch: CurationCandidate[], tempCache?: import('../../helpers/tempPathCache').TempPathCache): Promise<BatchDecision[]> {
+async function evaluateBatch(
+  batch: CurationCandidate[],
+  tempCache?: import('../../helpers/tempPathCache').TempPathCache,
+  suspectIds: ReadonlySet<string> = new Set(),
+): Promise<BatchDecision[]> {
   const storageProvider = getStorageProvider();
 
   const images = await mapInParallel(
@@ -394,7 +409,10 @@ async function evaluateBatch(batch: CurationCandidate[], tempCache?: import('../
 
   const response = await callVLM({
     images,
-    prompt: buildReviewPrompt(batch.length),
+    prompt: buildReviewPrompt(
+      batch.length,
+      batch.flatMap((c, i) => (suspectIds.has(c.mediaId) ? [i] : [])),
+    ),
     maxTokens: 2048,
   });
 
@@ -472,7 +490,7 @@ export async function runAIReview(
 
   onProgress('aiReview', 'start');
 
-  const candidates = loadActiveCandidates(tripId);
+  const { candidates, suspectIds } = loadActiveCandidates(tripId);
 
   if (candidates.length === 0) {
     if (vlmTracker) recordVLMSkippedStage(vlmTracker, 'aiReview');
@@ -530,7 +548,7 @@ export async function runAIReview(
   // Run the batches with concurrency limit. Each settled result is either a
   // BatchDecision[] (success) or an error reason (fallback to keep all).
   const settled = await processInBatches(batches, VLM_CONCURRENCY, async (batch) => {
-    const result = await evaluateBatch(batch, sharedTempCache);
+    const result = await evaluateBatch(batch, sharedTempCache, suspectIds);
     return result;
   });
 

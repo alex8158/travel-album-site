@@ -109,9 +109,11 @@ export interface ProcessThresholds {
 export const PROCESS_THRESHOLDS: Readonly<ProcessThresholds> = Object.freeze({
   // Blur
   // Node blur score (blurDetector.computeBlurScore: long edge 1024, signed Laplacian,
-  // sharpest 3x3 tile). Calibrated 2026-12 on the test3 album (26 photos) plus generated
-  // defocus / motion-blur samples: < 230 = obvious blur (auto-trash), 230–1000 = suspect.
-  blurThreshold:          env('BLUR_THRESHOLD', 230),
+  // sharpest 3x3 tile). Calibrated 2026-12 on the test3 album plus generated defocus /
+  // motion-blur samples: < 450 = obvious blur (auto-trash), 450–1000 = suspect (the AI
+  // review is told to check these closely). 450 (was 230): the user judged test3 #17 (292)
+  // and the nudibranch #20 (676) / #21 (424) not sharp enough; #11 (497) stays above.
+  blurThreshold:          env('BLUR_THRESHOLD', 450),
   clearThreshold:         env('CLEAR_THRESHOLD', 1000),
   musiqBlurThreshold:     env('MUSIQ_BLUR_THRESHOLD', 25),
 

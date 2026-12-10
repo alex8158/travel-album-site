@@ -140,10 +140,10 @@ describe('assessBlur', () => {
     expect((await assessBlur(defocusPath)).blurStatus).toBe('blurry');
   });
 
-  it('default thresholds are the 2026-12 calibration (blur 230, clear 1000) when the env does not override them', async () => {
-    if (process.env.BLUR_THRESHOLD === undefined) expect(PROCESS_THRESHOLDS.blurThreshold).toBe(230);
+  it('default thresholds are the 2026-12 calibration (blur 450, clear 1000) when the env does not override them', async () => {
+    if (process.env.BLUR_THRESHOLD === undefined) expect(PROCESS_THRESHOLDS.blurThreshold).toBe(450);
     if (process.env.CLEAR_THRESHOLD === undefined) expect(PROCESS_THRESHOLDS.clearThreshold).toBe(1000);
-    // a 6 px defocus (obvious on screen) lands between the old threshold 15 and the new 230
+    // a 6 px defocus (obvious on screen) lands above the old-scale threshold 15 and is blurry now
     const score = await computeBlurScore(mildDefocusPath);
     expect(score).toBeGreaterThan(15);
     expect((await assessBlur(mildDefocusPath)).blurStatus).toBe('blurry');

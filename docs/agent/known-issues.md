@@ -541,6 +541,7 @@ Found 2026-12-08 on the Ubuntu test album `test3` (26 DJI photos): 3 kept, 23 tr
 * AI review: the prompt had "Default bias: TRASH" and "if you trash 0 photos you are too lenient"; now every subject is judged as an ordinary travel photo, an all-trash batch keeps its best photo, and timed-out batches are counted as 「超时未审」. The 60 s default timeout was too short for DashScope `qwen3.7-plus` with 5 photos; the Ubuntu install uses `SMART_CURATION_VLM_TIMEOUT_MS=120000`.
 * Scene loss: after sceneDedup kept one photo per scene, the highlight evaluation (similar groups, survivor dedup, AI overexposure flags) removed those representatives as "duplicates" of other scenes (volleyball #06 with the boat beach #08; coral #14 and sand #17 with nudibranch #20; forest path #03 as overexposed). Fixed by the scene guard (`smartCuration/sceneGuard.ts`). Cost: a near-duplicate pair split across sceneDedup batches can stay.
 * 重新处理 only looked at active photos, so earlier automatic trash decisions were never revisited; now automatic trash is re-evaluated and manual trash is kept.
+* 2026-12-10 amendment: `blurThreshold` 450 (user ruling on test3 #17, #20, #21); the review prompt names local `suspect` photos for a close sharpness check and treats underwater frames of only rock / reef / sand as `low_video_value`. The VLM still varies between runs (#19 trashed in 1 of 2 runs, #20 kept in 5 of 5).
 * Evidence: `round42-blur-review/` (per-photo table, isolated Ubuntu runs, mutations).
 ## 13. What Agents Should Update Here
 

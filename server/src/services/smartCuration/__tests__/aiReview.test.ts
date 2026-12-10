@@ -97,6 +97,24 @@ describe('runAIReview (smart-curation 需求 10)', () => {
     expect(r.totalTrashed).toBe(8 + 1); // 4 + 4 from the full batches, 1 from the batch of 2
   });
 
+  it('suspect photos (local blur check) are named in the prompt of their batch', async () => {
+    getDb().prepare("UPDATE media_items SET blur_status = 'suspect' WHERE id IN (?, ?)").run(ids[1], ids[7]);
+    await runAIReview(tripId);
+    const withHint = vlm.prompts.filter((p) => p.includes('SHARPNESS CHECK'));
+    expect(withHint).toHaveLength(2);
+    expect(withHint.some((p) => p.includes('photo(s) at index 1 are sharp'))).toBe(true);
+    expect(withHint.some((p) => p.includes('photo(s) at index 2 are sharp'))).toBe(true);
+  });
+
+  it('underwater frames without a clear subject are trashable; the sharpness hint only appears for suspect photos', () => {
+    const p = buildReviewPrompt(5);
+    expect(p).toMatch(/only shows rock, reef, coral rubble or sand is "low_video_value"/);
+    expect(p).toMatch(/NOT a subject, even when they fill the frame/);
+    expect(p).toMatch(/too small or unclear to make out/);
+    expect(p).not.toMatch(/SHARPNESS CHECK/);
+    expect(buildReviewPrompt(5, [0, 3])).toMatch(/at index 0, 3 are sharp\. For these, look closely at the fine detail/);
+  });
+
   it('the prompt has no trash quota and judges street, game and sunset photos as normal travel photos', () => {
     const p = buildReviewPrompt(5);
     expect(p).not.toMatch(/Default bias: TRASH/);

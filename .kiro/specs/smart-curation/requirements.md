@@ -242,3 +242,10 @@ Context: on the Ubuntu test album `test3` (26 photos) the old flow kept 3 photos
 20. WHEN a processing run starts, THE Pipeline SHALL move the trip's automatically trashed images back to `active` and evaluate them again; images trashed by the user (`manual`, `upload_cancelled`, also inside comma-joined reasons) and trashed rows without a reason SHALL stay in the trash. A reopened image whose file cannot be read SHALL go back to the trash with its previous reason.
 
 Evidence: `travel-album-acceptance/g21/20261102T023422Z/round42-blur-review/` (per-photo table, isolated runs A–B, generated samples, mutations).
+
+**2026-12-10 amendment (user ruling after reviewing test3):**
+- `blurThreshold` 230 → **450** (the user judged #17 (292) and the nudibranch #20 / #21 (676 / 424) not sharp; #11 (497), #25 (527), #31 (629) stay above and go through the normal review). `clearThreshold` stays 1000.
+- AC 15 amended: underwater photos need a clear main subject (a creature, a diver, or one specific coral colony, sea fan or sponge that stands out by shape or colour). Frames that only show rock, reef surfaces with algae or encrusting growth, coral rubble or sand, or whose only creature is too small or unclear, are `low_video_value`. Land photos keep the AC 15 rule.
+- AC 21. THE review prompt SHALL name the photos the local blur check marked `suspect` and ask the VLM to trash them as `blurry` unless the fine detail of the main subject is clearly crisp.
+- Known limitation accepted by the user: the VLM's decisions vary between runs (5 isolated runs: #19 trashed 1/2 with the final wording, #20 kept 5/5); the user trashes leftovers by hand.
+
