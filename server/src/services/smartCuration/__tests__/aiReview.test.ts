@@ -102,8 +102,8 @@ describe('runAIReview (smart-curation 需求 10)', () => {
     await runAIReview(tripId);
     const withHint = vlm.prompts.filter((p) => p.includes('SHARPNESS CHECK'));
     expect(withHint).toHaveLength(2);
-    expect(withHint.some((p) => p.includes('photo(s) at index 1 are sharp'))).toBe(true);
-    expect(withHint.some((p) => p.includes('photo(s) at index 2 are sharp'))).toBe(true);
+    expect(withHint.some((p) => p.includes('photo(s) at index 1 with extra care'))).toBe(true);
+    expect(withHint.some((p) => p.includes('photo(s) at index 2 with extra care'))).toBe(true);
   });
 
   it('underwater frames without a clear subject are trashable; the sharpness hint only appears for suspect photos', () => {
@@ -112,11 +112,18 @@ describe('runAIReview (smart-curation 需求 10)', () => {
     expect(p).toMatch(/NOT a subject, even when they fill the frame/);
     expect(p).toMatch(/too small or unclear to make out/);
     expect(p).not.toMatch(/SHARPNESS CHECK/);
-    expect(buildReviewPrompt(5, [0, 3])).toMatch(/at index 0, 3 are sharp\. For these, look closely at the fine detail/);
+    const hinted = buildReviewPrompt(5, [0, 3]);
+    expect(hinted).toMatch(/photo\(s\) at index 0, 3 with extra care/);
+    // the low score is only a hint: low texture is not blur, and there is no "keep only if crisp" bias
+    expect(hinted).toMatch(/that measure is only a hint/);
+    expect(hinted).toMatch(/blue water, sand, smooth skin, wetsuits/);
+    expect(hinted).toMatch(/in focus, are its outlines clean \(not soft or doubled\), is there motion smear/);
+    expect(hinted).not.toMatch(/Keep it only if/);
   });
 
   it('the prompt has no trash quota and judges street, game and sunset photos as normal travel photos', () => {
     const p = buildReviewPrompt(5);
+    expect(p).toMatch(/Blue water, plain sand, smooth surfaces, a blurred background or little fine texture are NOT signs of blur/);
     expect(p).not.toMatch(/Default bias: TRASH/);
     expect(p).not.toMatch(/trashing 0 photos/);
     expect(p).toMatch(/no quota/);

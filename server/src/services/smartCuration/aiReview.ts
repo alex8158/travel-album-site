@@ -242,7 +242,7 @@ async function processInBatches<T, R>(
  */
 export function buildReviewPrompt(batchSize: number, suspectIndices: readonly number[] = []): string {
   const suspectBlock = suspectIndices.length === 0 ? '' : `
-SHARPNESS CHECK: the automatic sharpness check could not confirm that the photo(s) at index ${suspectIndices.join(', ')} are sharp. For these, look closely at the fine detail of the main subject (edges, patterns, spines, texture): if it looks soft, smudged or slightly smeared rather than crisp, trash it as "blurry". Keep it only if that detail is clearly crisp.
+SHARPNESS CHECK: please check the sharpness of the photo(s) at index ${suspectIndices.join(', ')} with extra care. An automatic texture measure gave them a low score, but that measure is only a hint: it is also low for sharp photos with little fine texture (blue water, sand, smooth skin, wetsuits or animal surfaces, intentionally blurred background). Judge only the main subject: is it in focus, are its outlines clean (not soft or doubled), is there motion smear? Trash it as "blurry" only if one of these clearly fails; otherwise judge it like any other photo.
 `;
   return `You are a photo editor helping a traveller pick photos for a travel album and slideshow. Remove only photos with a clear defect; keep the rest.
 
@@ -257,7 +257,7 @@ ${suspectBlock}
 TRASH a photo only when one of these is CLEARLY true:
 ═══════════════════════════════════════════════════════════════
 
-"blurry": the main subject is visibly smeared by motion or out of focus at normal viewing size. Slight softness, water haze or grain is not enough.
+"blurry": the main subject is out of focus, its outlines are soft or doubled, or it is smeared by motion. Blue water, plain sand, smooth surfaces, a blurred background or little fine texture are NOT signs of blur; slight water haze or grain is not enough either.
 
 "low_subject_quality": the subject cannot be made out — a dark silhouette where detail was clearly intended, highlights blown to a featureless white blob, or most of the subject hidden or cut off (for example a finger or phone covering a large part of the frame).
 
@@ -407,6 +407,7 @@ async function evaluateBatch(
     }
   );
 
+  const startedAt = Date.now();
   const response = await callVLM({
     images,
     prompt: buildReviewPrompt(
@@ -416,6 +417,10 @@ async function evaluateBatch(
     maxTokens: 2048,
   });
 
+  console.log(
+    `[aiReview] batch photos=${batch.length} suspect=${batch.filter((c) => suspectIds.has(c.mediaId)).length} ` +
+    `ms=${Date.now() - startedAt} inputTokens=${response.usage?.inputTokens ?? 'n/a'} outputTokens=${response.usage?.outputTokens ?? 'n/a'}`
+  );
   const parsed = parseReviewResponse(response.text, batch.length);
   if (!parsed) {
     throw new Error(
