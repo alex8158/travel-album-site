@@ -43,14 +43,14 @@ describe('sceneDedup (live implementation of smart-curation 需求 12)', () => {
     const before = rows();
     const r = await runSceneDedup(tripId);
     expect(vlm.batches.reduce((a, b) => a + b, 0)).toBe(18);
-    expect(vlm.batches.length).toBe(2); // default target 15, no embeddings → fixed split
+    expect([...vlm.batches].sort((a, b) => b - a)).toEqual([8, 8, 2]); // default target 8 (2026-12, was 15), no embeddings → fixed split
     const after = rows();
     const trashed = after.filter((x) => x.status === 'trashed');
-    expect(trashed.length).toBe(2);
+    expect(trashed.length).toBe(3);
     expect(trashed.every((x) => x.trashed_reason === 'scene_redundant')).toBe(true);
-    expect(trashed.map((x) => x.id)).toEqual([after[1].id, after[16].id]); // index 1 of each batch, in created_at order
+    expect(trashed.map((x) => x.id)).toEqual([after[1].id, after[9].id, after[17].id]); // index 1 of each batch, in created_at order
     expect(after.map((x) => x.file_path)).toEqual(before.map((x) => x.file_path));
-    expect(r.totalTrashed).toBe(2);
+    expect(r.totalTrashed).toBe(3);
     expect(vi.mocked(writeDebugReport).mock.calls.at(-1)![4]).toBe('scene-dedup');
   });
 
@@ -73,10 +73,13 @@ describe('sceneDedup (live implementation of smart-curation 需求 12)', () => {
   });
 
   it('AC 9: a failed batch keeps every photo and counts vlmCallsFailed', async () => {
-    photos(4); vlm.fail = true;
+    photos(4); vlm.fail = true; // "request timed out": the batch is split once, both halves time out too
     const r = await runSceneDedup(tripId);
-    expect(r.vlmCallsFailed).toBe(1);
+    expect(vlm.batches).toEqual([4, 2, 2]);
+    expect(r.vlmCallsFailed).toBe(3);
     expect(rows().every((x) => x.status === 'active')).toBe(true);
+    expect(r.sceneUnjudgedIds.sort()).toEqual(rows().map((x) => x.id).sort());
+    expect(r.sceneKeptIds).toEqual([]);
   });
 
   it('AC 10 (as implemented: no VLM provider at all): the stage is skipped, nothing trashed', async () => {

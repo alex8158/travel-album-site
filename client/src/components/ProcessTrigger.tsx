@@ -23,6 +23,8 @@ export interface ProcessResult {
   coverImageId?: string | null;
   /** Photos the AI review could not look at because the request timed out (kept). */
   aiReviewTimedOutCount?: number;
+  /** Photos whose scene could not be judged (kept). */
+  sceneDedupUnjudgedCount?: number;
 }
 
 export interface ProcessTriggerProps {
@@ -287,6 +289,9 @@ export default function ProcessTrigger({ tripId, autoStart, onProcessed }: Proce
           <p>去重删除：{result.dedupDeletedCount} 张</p>
           {typeof result.aiReviewTimedOutCount === 'number' && result.aiReviewTimedOutCount > 0 && (
             <p>AI 超时未审（已保留）：{result.aiReviewTimedOutCount} 张</p>
+          )}
+          {typeof result.sceneDedupUnjudgedCount === 'number' && result.sceneDedupUnjudgedCount > 0 && (
+            <p>场景去重未完成（已保留）：{result.sceneDedupUnjudgedCount} 张</p>
           )}
           <p>分析成功：{result.analyzedCount} 张</p>
           <p>优化成功：{result.optimizedCount} 张</p>

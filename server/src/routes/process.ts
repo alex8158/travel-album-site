@@ -52,6 +52,7 @@ router.post('/:id/process', authMiddleware, requireAuth, async (req: Request, re
       aiReviewTrashedCount: result.aiReviewTrashedCount,
       aiReviewTimedOutCount: result.aiReviewTimedOutCount,
       sceneDedupTrashedCount: result.sceneDedupTrashedCount,
+      sceneDedupUnjudgedCount: result.sceneDedupUnjudgedCount,
       analyzedCount: result.analyzedCount,
       optimizedCount: result.optimizedCount,
       classifiedCount: result.classifiedCount,

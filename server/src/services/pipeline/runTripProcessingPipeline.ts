@@ -26,6 +26,7 @@ import { runAiScreening } from '../aiImageScreener';
 import { runAiRefinement } from '../aiImageOptimizer';
 import { runAIReview, runAIFinalDedup, runSceneDedup } from '../smartCuration';
 import { runGlobalSimilarity } from '../smartCuration/globalSimilarity';
+import { sceneProtectedIds } from '../smartCuration/sceneDedup';
 import { isVLMAvailable, getVLMTimeoutMs } from '../smartCuration/vlmClient';
 import { reduce } from './resultReducer';
 import { runHighlightEvaluation } from '../highlightService';
@@ -777,6 +778,7 @@ export async function runTripProcessingPipeline(
     t0 = Date.now();
     let sceneDedupTrashedCount = 0;
     let sceneKeptIds: string[] = [];
+    let sceneDedupUnjudgedCount = 0;
     try {
       const sceneResult = await runSceneDedup(tripId, {
         onProgress: (_stage, status, detail) => {
@@ -786,7 +788,11 @@ export async function runTripProcessingPipeline(
         tempCache,
       });
       sceneDedupTrashedCount = sceneResult.totalTrashed;
-      sceneKeptIds = sceneResult.sceneKeptIds;
+      // Scene representatives and photos whose scene could not be judged are both
+      // protected from the later highlight steps (unjudged photos are never trashed
+      // because of a technical failure).
+      sceneKeptIds = sceneProtectedIds(sceneResult);
+      sceneDedupUnjudgedCount = sceneResult.sceneUnjudgedIds.length;
       console.log(
         `[pipeline] sceneDedup: ${sceneResult.totalTrashed} trashed from ` +
         `${sceneResult.totalProcessed} images, ${sceneResult.vlmCallsMade} VLM calls, ` +
@@ -1221,7 +1227,7 @@ export async function runTripProcessingPipeline(
       `[pipeline] ===== SUMMARY trip=${tripId} =====\n` +
       `  blur=${blurryDeletedCount}, overexposure=${overexposureDeletedCount}, dedup=${dedupDeletedCount},\n` +
       `  globalSimilarity=${globalSimilarityTrashedCount}, aiReview=${aiReviewTrashedCount}, aiReviewTimedOut=${aiReviewTimedOutCount}, sceneDedup=${sceneDedupTrashedCount},\n` +
-      `  reopenedAutoTrashed=${reopened.size},\n` +
+      `  reopenedAutoTrashed=${reopened.size}, sceneDedupUnjudged=${sceneDedupUnjudgedCount},\n` +
       `  vlmStatus=${vlmStatus}, vlmCalls=${vlmCallStats.totalCalls}, vlmFailed=${vlmCallStats.failedCalls}, vlmParseFailures=${vlmCallStats.parseFailures},\n` +
       `  finalActive=${activeCount}, finalTrashed=${trashedCount}, total=${totalImages}`
     );
@@ -1256,6 +1262,7 @@ export async function runTripProcessingPipeline(
       aiReviewFailedUnreviewedCount,
       aiReviewKeptBestOfAllTrashCount,
       sceneDedupTrashedCount,
+      sceneDedupUnjudgedCount,
       aiRefinementTrashedCount,
       reopenedAutoTrashedCount: reopened.size,
       analyzedCount,

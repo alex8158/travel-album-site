@@ -1390,11 +1390,31 @@ export async function runHighlightEvaluation(
       }
     }
 
+    // A similar group is one subject: after step 10 has trashed its non-best members,
+    // its last active photo must survive the later steps (survivor dedup, overexposure),
+    // otherwise two individually reasonable steps empty the whole group (test4: the
+    // lionfish 0087–0089 — best 0088 trashed as overexposed after 0087/0089 went as
+    // duplicates of it). Applies to stand-alone evaluations too.
+    const activeStmt = db.prepare(`SELECT status FROM media_items WHERE id = ?`);
+    const isLastOfGroup = (photoId: string): boolean =>
+      allSimilarGroups.some(
+        (sg) =>
+          sg.memberIds.length >= 2 &&
+          sg.memberIds.includes(photoId) &&
+          sg.memberIds.every(
+            (m) => m === photoId || (activeStmt.get(m) as { status: string } | undefined)?.status !== 'active',
+          ),
+      );
+    const lastOfGroupIds = [
+      ...new Set(allSimilarGroups.flatMap((sg) => sg.memberIds).filter((id) => isLastOfGroup(id))),
+    ];
     // 10.5) Global survivor dedup — cross-group near-duplicate elimination
     let globalSimilarityAfterVlmDeletedCount = 0;
     try {
       const { runSurvivorDedup } = await import('./smartCuration/survivorDedup');
-      const dedupResult = await runSurvivorDedup(tripId, { sceneKeptIds: options.sceneKeptIds });
+      const dedupResult = await runSurvivorDedup(tripId, {
+        sceneKeptIds: [...(options.sceneKeptIds ?? []), ...lastOfGroupIds],
+      });
       globalSimilarityAfterVlmDeletedCount = dedupResult.globalSimilarityAfterVlmDeletedCount;
     } catch (err) {
       console.error(`[highlightService] Global survivor dedup error: ${err}`);
@@ -1421,7 +1441,13 @@ export async function runHighlightEvaluation(
           `[highlightService] trip=${tripId} sceneGuard kept ${guarded.length} overexposure-flagged scene representative(s)`
         );
       }
-      for (const photoId of allOverexposedIds.filter((id) => !sceneGuard.isProtected(id))) {
+      const lastOfGroup = allOverexposedIds.filter((id) => !sceneGuard.isProtected(id) && isLastOfGroup(id));
+      if (lastOfGroup.length > 0) {
+        console.log(
+          `[highlightService] trip=${tripId} kept ${lastOfGroup.length} overexposure-flagged photo(s) that are the last of their similar group`,
+        );
+      }
+      for (const photoId of allOverexposedIds.filter((id) => !sceneGuard.isProtected(id) && !isLastOfGroup(id))) {
         const info = trashOverexposedStmt.run(photoId);
         if (info.changes > 0) {
           overexposedTrashedCount++;

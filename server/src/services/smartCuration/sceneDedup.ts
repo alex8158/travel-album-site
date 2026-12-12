@@ -81,11 +81,15 @@ export interface SceneDedupResult {
   /** True when ML embeddings were available; false means we ran without smart merging. */
   embeddingsUsed: boolean;
   /**
-   * Media ids the VLM kept in a successfully evaluated batch: one representative
-   * per scene (see sceneGuard.ts). Photos of failed or single-photo batches are
-   * not included because the VLM did not judge them.
+   * Scene representatives (see sceneGuard.ts): photos the VLM kept in a judged batch
+   * or sub-batch, plus photos that were alone in their batch or half (their own scene).
    */
   sceneKeptIds: string[];
+  /**
+   * Photos whose scene could not be judged (request failed even after the split retry,
+   * or a non-timeout failure). They stay active and must be protected by later stages.
+   */
+  sceneUnjudgedIds: string[];
   debugReportPath: string;
 }
 
@@ -172,8 +176,8 @@ function hashSimilarity(
 // Configuration
 // ---------------------------------------------------------------------------
 
-const DEFAULT_BATCH_SIZE = 15;
-const DEFAULT_MAX_BATCH = 20;
+const DEFAULT_BATCH_SIZE = 8;   // 2026-12: was 15; a 15-photo call took 90–150 s against the 120 s timeout
+const DEFAULT_MAX_BATCH = 10;   // 2026-12: was 20; boundary merging never grows a batch beyond this
 const DEFAULT_BOUNDARY_THRESHOLD = 0.75;
 
 /** Max in-flight image download/resize ops within a single batch. */
@@ -197,6 +201,10 @@ interface BatchDecision {
   candidateIndex: number;
   decision: 'keep' | 'trash';
   reason: TrashReason | null;
+  /** For a trashed photo: index of the kept photo of the same scene (optional, for review). */
+  sameAs?: number | null;
+  /** Optional short explanation, required by the prompt when a clearly lower-scored photo is kept. */
+  note?: string | null;
 }
 
 // ---------------------------------------------------------------------------
@@ -533,77 +541,56 @@ async function tryComputeHashBoundaryData(
 // Prompt
 // ---------------------------------------------------------------------------
 
-export function buildSceneDedupPrompt(batchSize: number): string {
-  return `You are an editor finalizing a travel slideshow video. Your job: identify near-duplicate photo CLUSTERS and trim each cluster down to one survivor.
+export function buildSceneDedupPrompt(batchSize: number, sharpnessScores: readonly (number | null)[] = []): string {
+  const scoreLines = sharpnessScores.length === batchSize
+    ? `\nLOCAL SHARPNESS SCORES (higher = more fine detail; a hint only, see STEP 2):\n${sharpnessScores
+        .map((v, i) => `  photo ${i}: ${v == null ? 'n/a' : Math.round(v)}`)
+        .join('\n')}\n`
+    : '';
+  return `You are an editor finalizing a travel slideshow video. Your job: find photos that show the SAME scene, and keep the best photo of each scene.
 
-You are shown ${batchSize} photos that have already passed quality screening (none are blurry, none have obvious technical defects). They are sorted by capture time, so visually similar shots tend to be neighbours.
-
-CONTEXT FOR UNDERWATER/DIVING PHOTOS: Blue/green color cast on water is normal — never trash for that.
-
-═══════════════════════════════════════════════════════════════
-TWO-STEP PROCESS
-═══════════════════════════════════════════════════════════════
-
-STEP 1 — Mentally cluster the photos.
-A "cluster" is 2 or more photos that show:
-  • the SAME specific subject (same individual fish, same coral cluster, same person)
-  • from VERY SIMILAR angle, distance, and framing
-  • such that putting them back-to-back in a slideshow would feel repetitive
-
-Photos with no peer in this batch (cluster size 1) are KEPT automatically.
-
-STEP 2 — Within each cluster of size ≥ 2:
-Pick the ONE strongest photo (sharpest, best composition, best moment). Prefer the
-photo whose main subject is clearly visible and least blocked — no finger, phone,
-leaf or other object covering part of the frame or the subject.
-Trash ALL the others with reason "scene_redundant".
+You are shown ${batchSize} photos that have already passed quality screening. They are sorted by capture time, so similar shots tend to be neighbours.
+${scoreLines}
+CONTEXT FOR UNDERWATER/DIVING PHOTOS: Blue/green colour cast on water is normal — never trash for that.
 
 ═══════════════════════════════════════════════════════════════
-CLUSTERING RULES
+STEP 1 — Group the photos into scenes
 ═══════════════════════════════════════════════════════════════
+Two photos belong to the same scene only if ALL of these hold:
+  • the SAME individual subject (same animal, same person, same object);
+  • a very similar angle, distance, framing and moment, so that showing both back-to-back would feel repetitive.
 
-DO cluster (these ARE near-duplicates):
-  ✓ 3 photos of the same scorpionfish on the same coral, similar angles
-  ✓ 2 photos of the same lionfish, slight distance change, same scene
-  ✓ 4 burst-shot photos of the same nudibranch crawling on the same sponge
-  ✓ 2 wide shots of the same diver group near the same coral wall
-  ✓ Same anemone with the same clownfish in nearly the same position
-
-DO NOT cluster (KEEP both):
-  ✗ Two different fish species, even photographed in similar coral
-  ✗ Same general dive site but the focal subjects are different creatures
-  ✗ Same subject but with TRULY DIFFERENT framing (close-up vs full
-     environmental shot; head-on vs profile)
-  ✗ Two photos with different storytelling moments (eating vs resting)
+Keep photos SEPARATE (each is its own scene) when:
+  ✗ the subjects are different species, different individuals, or clearly different body colours
+    (for example a red and a black ghost pipefish) — but colour shifts caused by light or white balance
+    alone do not make a different subject;
+  ✗ the background or dive site is the same but the main subject differs — a shared background or a
+    close capture time is NOT evidence of a duplicate;
+  ✗ the same subject is shown with a clearly different pose, behaviour, angle, distance or composition.
+When you are not sure whether two photos are duplicates, treat them as different scenes and keep both.
 
 ═══════════════════════════════════════════════════════════════
-ANTI-LENIENCY GUARD
+STEP 2 — In each scene with 2 or more photos, keep ONE
 ═══════════════════════════════════════════════════════════════
+Pick the photo whose main subject is in sharp focus with the key details clear, then the best composition
+and moment; prefer a photo whose subject is not blocked by a finger, phone, leaf or other object.
+The local sharpness scores help to compare photos of the same subject with similar framing, but they also
+rise with busy background texture: never pick a photo because of its score if its main subject is softer.
+Trash the other photos of that scene with reason "scene_redundant" and give "sameAs": the index of the photo
+you kept. If you keep a photo whose score is clearly lower than a photo you trash in the same scene, add a
+short "note" saying why. Photos that are their own scene are kept automatically.
 
-Travel and dive photographers OFTEN take 2-4 nearly identical shots of the
-same subject "to be safe". A typical batch contains several such clusters.
-**Be decisive about clear redundancy.**
-
-When you see TWO photos clearly showing the same specific subject from
-similar angles, trash one. Do NOT rationalize keeping both with "the
-lighting is slightly different" — slideshow viewers cannot tell, and the
-redundancy is what hurts pacing.
-
-If you find ZERO trashes when there are obvious near-duplicate pairs in
-front of you, you are being too lenient.
-
-Do NOT use this stage to remove blurry/low-quality photos — that was the
-previous stage's job. Only emit "scene_redundant".
+Do NOT use this stage to remove blurry or low-quality photos — that was the previous stage's job. Only emit "scene_redundant".
 
 ═══════════════════════════════════════════════════════════════
 OUTPUT
 ═══════════════════════════════════════════════════════════════
-
 RESPOND IN THIS EXACT JSON FORMAT (one entry per photo, in input order):
 {
   "decisions": [
     {"index": 0, "decision": "keep"},
-    {"index": 1, "decision": "trash", "reason": "scene_redundant"},
+    {"index": 1, "decision": "trash", "reason": "scene_redundant", "sameAs": 0},
+    {"index": 2, "decision": "keep", "note": "subject sharper than photo 3 despite lower score"},
     ...
   ]
 }
@@ -674,17 +661,23 @@ export function parseSceneDedupResponse(
     seen.add(idx);
 
     if (decision !== 'keep' && decision !== 'trash') return null;
-
+    const note = typeof e.note === 'string' && e.note.trim() ? e.note.trim().slice(0, 300) : null;
     if (decision === 'keep') {
-      decisions[idx] = { candidateIndex: idx, decision: 'keep', reason: null };
+      decisions[idx] = { candidateIndex: idx, decision: 'keep', reason: null, note };
     } else {
       const reason = e.reason;
       if (typeof reason !== 'string') return null;
       if (!VALID_DEDUP_TRASH_REASONS.has(reason as TrashReason)) return null;
+      const sameAs =
+        typeof e.sameAs === 'number' && Number.isInteger(e.sameAs) && e.sameAs >= 0 && e.sameAs < batchSize && e.sameAs !== idx
+          ? e.sameAs
+          : null;
       decisions[idx] = {
         candidateIndex: idx,
         decision: 'trash',
         reason: reason as TrashReason,
+        sameAs,
+        note,
       };
     }
   }
@@ -697,7 +690,13 @@ export function parseSceneDedupResponse(
 // One-batch evaluation
 // ---------------------------------------------------------------------------
 
-async function evaluateBatch(batch: CurationCandidate[], tempCache?: import('../../helpers/tempPathCache').TempPathCache): Promise<BatchDecision[]> {
+export interface SceneBatchCallResult {
+  decisions: BatchDecision[];
+  inputTokens?: number;
+  outputTokens?: number;
+}
+
+async function evaluateBatch(batch: CurationCandidate[], tempCache?: import('../../helpers/tempPathCache').TempPathCache): Promise<SceneBatchCallResult> {
   const storageProvider = getStorageProvider();
 
   const images = await mapInParallel(batch, PER_BATCH_IMAGE_CONCURRENCY, async (c) => {
@@ -710,10 +709,11 @@ async function evaluateBatch(batch: CurationCandidate[], tempCache?: import('../
 
   const response = await callVLM({
     images,
-    prompt: buildSceneDedupPrompt(batch.length),
+    prompt: buildSceneDedupPrompt(batch.length, batch.map((c) => c.sharpnessScore)),
     maxTokens: 4096,
+    // The stage runs its own retry policy (judgeBatchWithFallback): no SDK retries on top.
+    maxRetries: 0,
   });
-
   const parsed = parseSceneDedupResponse(response.text, batch.length);
   if (!parsed) {
     throw new Error(
@@ -721,7 +721,95 @@ async function evaluateBatch(batch: CurationCandidate[], tempCache?: import('../
         `model=${response.model} batchSize=${batch.length}): ${response.text.slice(0, 200)}`
     );
   }
-  return parsed;
+  return { decisions: parsed, inputTokens: response.usage?.inputTokens, outputTokens: response.usage?.outputTokens };
+}
+
+// ---------------------------------------------------------------------------
+// Failure policy: split once on timeout, never trash what was not judged
+// ---------------------------------------------------------------------------
+
+/**
+ * Photos the later highlight steps must not trash: scene representatives plus photos
+ * whose scene could not be judged (never trash because of a technical failure).
+ */
+export function sceneProtectedIds(r: Pick<SceneDedupResult, 'sceneKeptIds' | 'sceneUnjudgedIds'>): string[] {
+  return [...r.sceneKeptIds, ...r.sceneUnjudgedIds];
+}
+
+export type SceneFailureKind = 'timeout' | 'rate_limit' | 'auth' | 'parse' | 'other';
+
+export function classifySceneFailure(message: string): SceneFailureKind {
+  const m = message.toLowerCase();
+  if (m.includes('parse')) return 'parse';
+  if (m.includes('timeout') || m.includes('timed out')) return 'timeout';
+  if (m.includes('429') || m.includes('rate limit') || m.includes('ratelimit') || m.includes('throttl') || m.includes('too many requests')) return 'rate_limit';
+  if (m.includes('401') || m.includes('403') || m.includes('authentication') || m.includes('unauthorized') || m.includes('invalid api key')) return 'auth';
+  return 'other';
+}
+
+/** One VLM-judged (or not judged) slice of a scene batch. */
+export interface ScenePartOutcome {
+  /** Positions inside the original batch. */
+  indices: number[];
+  status: 'judged' | 'single' | 'unjudged';
+  /** Decisions indexed like `indices` (only for status 'judged'). */
+  decisions?: BatchDecision[];
+  failureKind?: SceneFailureKind;
+  failureMessage?: string;
+  ms: number;
+  inputTokens?: number;
+  outputTokens?: number;
+}
+
+export interface SceneBatchOutcome {
+  parts: ScenePartOutcome[];
+  /** VLM requests actually sent for this batch (first try + split retries). */
+  requests: number;
+  /** Requests beyond the first one (split retries). */
+  retries: number;
+  /** 'judged' | 'split' (first try timed out, halves retried) | 'failed' (not judged at all). */
+  mode: 'judged' | 'single' | 'split' | 'failed';
+}
+
+/**
+ * Judge one scene batch. Policy (user ruling 2026-12):
+ *   - one request; SDK retries are off, so this is the only retry layer;
+ *   - on a timeout the batch is split into two halves, each tried once; a half of
+ *     one photo is kept without a request (it is its own scene);
+ *   - any other failure (rate limit, auth, unparseable reply, other) is not retried;
+ *   - photos of a part that was not judged are 'unjudged': kept, and protected later.
+ */
+export async function judgeBatchWithFallback(
+  size: number,
+  evaluate: (indices: number[]) => Promise<SceneBatchCallResult>,
+): Promise<SceneBatchOutcome> {
+  const all = Array.from({ length: size }, (_, i) => i);
+  if (size < 2) return { parts: [{ indices: all, status: 'single', ms: 0 }], requests: 0, retries: 0, mode: 'single' };
+  const attempt = async (indices: number[]): Promise<ScenePartOutcome> => {
+    if (indices.length < 2) return { indices, status: 'single', ms: 0 };
+    const t0 = Date.now();
+    try {
+      const r = await evaluate(indices);
+      return { indices, status: 'judged', decisions: r.decisions, ms: Date.now() - t0, inputTokens: r.inputTokens, outputTokens: r.outputTokens };
+    } catch (err) {
+      const message = err instanceof Error ? err.message : String(err);
+      return { indices, status: 'unjudged', failureKind: classifySceneFailure(message), failureMessage: message, ms: Date.now() - t0 };
+    }
+  };
+  const first = await attempt(all);
+  if (first.status === 'judged') return { parts: [first], requests: 1, retries: 0, mode: 'judged' };
+  if (first.failureKind !== 'timeout') return { parts: [first], requests: 1, retries: 0, mode: 'failed' };
+  const mid = Math.ceil(size / 2);
+  const halves = [all.slice(0, mid), all.slice(mid)];
+  const parts: ScenePartOutcome[] = [];
+  let requests = 1;
+  for (const h of halves) {
+    const part = await attempt(h); // sequential: keeps the stage within its concurrency limit
+    if (part.status !== 'single') requests++;
+    parts.push(part);
+  }
+  // keep the first attempt's timing visible on the parts that were not judged
+  return { parts, requests, retries: requests - 1, mode: parts.some((p) => p.status === 'judged') ? 'split' : 'failed' };
 }
 
 // ---------------------------------------------------------------------------
@@ -760,6 +848,7 @@ export async function runSceneDedup(
       batchesProcessed: 0,
       embeddingsUsed: false,
       sceneKeptIds: [],
+      sceneUnjudgedIds: [],
       debugReportPath: '',
     };
   }
@@ -777,6 +866,7 @@ export async function runSceneDedup(
       batchesProcessed: 0,
       embeddingsUsed: false,
       sceneKeptIds: [],
+      sceneUnjudgedIds: [],
       debugReportPath: '',
     };
   }
@@ -793,6 +883,7 @@ export async function runSceneDedup(
       batchesProcessed: 0,
       embeddingsUsed: false,
       sceneKeptIds: [],
+      sceneUnjudgedIds: [],
       debugReportPath: '',
     };
   }
@@ -847,71 +938,77 @@ export async function runSceneDedup(
   let vlmCallsFailed = 0;
   const decisions: CurationDecision[] = [];
   const sceneKeptIds: string[] = [];
-
-  // Process batches with concurrency (3 at a time) for speed.
-  // VLM rate limit is handled by provider-level retry; 3 concurrent is safe for dashscope.
+  const sceneUnjudgedIds: string[] = [];
+  const batchModes: string[] = new Array(batches.length);
+  let requestsSent = 0;
+  let splitRetries = 0;
+  let inputTokens = 0;
+  let outputTokens = 0;
+  // Batches run with a fixed concurrency (VLM rate limit is respected by waves).
   const SCENE_DEDUP_CONCURRENCY = 3;
+  const failureForTracker = { timeout: 'timeout', rate_limit: 'other', auth: 'auth', parse: 'parse', other: 'other' } as const;
 
   async function processSingleBatch(b: number): Promise<void> {
     const batch = batches[b];
-
-    let batchDecisions: BatchDecision[];
-    if (batch.length < 2) {
-      batchDecisions = batch.map((_, i) => ({
-        candidateIndex: i,
-        decision: 'keep' as const,
-        reason: null,
-      }));
-    } else {
-      try {
-        batchDecisions = await evaluateBatch(batch, sharedTempCache ?? undefined);
+    const t0 = Date.now();
+    const outcome = await judgeBatchWithFallback(batch.length, async (indices) => {
+      const sub = indices.map((i) => batch[i]);
+      return evaluateBatch(sub, sharedTempCache ?? undefined);
+    });
+    requestsSent += outcome.requests;
+    splitRetries += outcome.retries;
+    // failed requests = all requests that did not produce a judged part (the timed-out
+    // first try of a split batch included)
+    vlmCallsFailed += outcome.requests - outcome.parts.filter((p) => p.status === 'judged').length;
+    if (outcome.retries > 0 && vlmTracker) recordVLMFailure(vlmTracker, 'sceneDedup', 'timeout');
+    batchModes[b] = outcome.mode;
+    const names = (idx: number[]) => idx.map((i) => batch[i].originalFilename).join(',');
+    for (const part of outcome.parts) {
+      inputTokens += part.inputTokens ?? 0;
+      outputTokens += part.outputTokens ?? 0;
+      if (part.status === 'judged') {
         vlmCallsMade++;
-        for (const d of batchDecisions) {
-          if (d.decision === 'keep') sceneKeptIds.push(batch[d.candidateIndex].mediaId);
-        }
         if (vlmTracker) recordVLMSuccess(vlmTracker, 'sceneDedup');
-      } catch (err) {
-        vlmCallsFailed++;
-        const msg = err instanceof Error ? err.message : String(err);
-        if (vlmTracker) {
-          const lower = msg.toLowerCase();
-          if (lower.includes('parse') || lower.includes('failed to parse')) {
-            recordVLMFailure(vlmTracker, 'sceneDedup', 'parse');
-          } else if (lower.includes('timeout') || lower.includes('timed out')) {
-            recordVLMFailure(vlmTracker, 'sceneDedup', 'timeout');
-          } else if (
-            lower.includes('401') || lower.includes('403') ||
-            lower.includes('authentication') || lower.includes('unauthorized')
-          ) {
-            recordVLMFailure(vlmTracker, 'sceneDedup', 'auth');
-          } else {
-            recordVLMFailure(vlmTracker, 'sceneDedup', 'other');
-          }
-        }
-        console.warn(
-          `[sceneDedup] Batch ${b + 1}/${batches.length} failed (size=${batch.length}), ` +
-          `keeping all photos: ${msg}`
-        );
-        batchDecisions = batch.map((_, i) => ({
-          candidateIndex: i,
-          decision: 'keep' as const,
-          reason: null,
-        }));
+      } else if (part.status === 'unjudged' && vlmTracker) {
+        recordVLMFailure(vlmTracker, 'sceneDedup', failureForTracker[part.failureKind ?? 'other']);
       }
-    }
-
-    for (const d of batchDecisions) {
-      const candidate = batch[d.candidateIndex];
-      decisions.push({
-        mediaId: candidate.mediaId,
-        decision: d.decision,
-        reason: d.reason,
-        groupId: `scene-batch-${b + 1}`,
-        groupType: 'ungrouped',
-        similaritySource: null,
-        similarityScore: null,
+      console.log(
+        `[sceneDedup] batch ${b + 1}/${batches.length} part n=${part.indices.length} status=${part.status} ms=${part.ms}` +
+        (part.failureKind ? ` failure=${part.failureKind} (${(part.failureMessage ?? '').slice(0, 120)})` : '') +
+        (part.inputTokens != null ? ` inputTokens=${part.inputTokens} outputTokens=${part.outputTokens}` : '') +
+        ` files=${names(part.indices)}`
+      );
+      part.indices.forEach((orig, k) => {
+        const candidate = batch[orig];
+        const d = part.status === 'judged' ? part.decisions![k] : null;
+        const trash = d?.decision === 'trash';
+        if (part.status === 'unjudged') sceneUnjudgedIds.push(candidate.mediaId);
+        else if (!trash) sceneKeptIds.push(candidate.mediaId);
+        if (trash && d) {
+          const kept = d.sameAs != null ? part.indices[d.sameAs] : undefined;
+          console.log(
+            `[sceneDedup] trash ${candidate.originalFilename} (score ${Math.round(candidate.sharpnessScore ?? 0)})` +
+            (kept != null ? ` same scene as ${batch[kept].originalFilename} (score ${Math.round(batch[kept].sharpnessScore ?? 0)})` : '') +
+            (d.note ? ` note: ${d.note}` : '')
+          );
+        } else if (d?.note) {
+          console.log(`[sceneDedup] keep ${candidate.originalFilename} note: ${d.note}`);
+        }
+        decisions.push({
+          mediaId: candidate.mediaId,
+          decision: trash ? 'trash' : 'keep',
+          reason: trash ? d!.reason : null,
+          groupId: `scene-batch-${b + 1}`,
+          groupType: 'ungrouped',
+          similaritySource: null,
+          similarityScore: null,
+        });
       });
     }
+    console.log(
+      `[sceneDedup] batch ${b + 1}/${batches.length} n=${batch.length} mode=${outcome.mode} requests=${outcome.requests} ` +
+      `retries=${outcome.retries} ms=${Date.now() - t0}`
+    );
   }
 
   // Process in waves of SCENE_DEDUP_CONCURRENCY
@@ -930,9 +1027,11 @@ export async function runSceneDedup(
   applyDecisions(decisions);
 
   // Debug report.
+  // groupType records how the batch was judged: judged / single / split (timed out,
+  // halves retried) / failed (not judged; its photos are kept and protected later).
   const groupSummaries: DebugReportGroupInput[] = batches.map((b, i) => ({
     groupId: `scene-batch-${i + 1}`,
-    groupType: 'ungrouped',
+    groupType: batchModes[i] ?? 'failed',
     candidateCount: b.length,
   }));
 
@@ -960,7 +1059,9 @@ export async function runSceneDedup(
   console.log(
     `[sceneDedup] Summary: vlmCalls=${totalVlmCalls}, succeeded=${vlmCallsMade}, ` +
     `failed=${vlmCallsFailed}, elapsed=${elapsedMs}ms, ` +
-    `processed=${totalProcessed}, kept=${totalKept}, trashed=${totalTrashed}`
+    `processed=${totalProcessed}, kept=${totalKept}, trashed=${totalTrashed}, ` +
+    `requests=${requestsSent}, splitRetries=${splitRetries}, unjudged=${sceneUnjudgedIds.length}, ` +
+    `inputTokens=${inputTokens}, outputTokens=${outputTokens}`
   );
 
   onProgress(
@@ -978,6 +1079,7 @@ export async function runSceneDedup(
     batchesProcessed: batches.length,
     embeddingsUsed,
     sceneKeptIds,
+    sceneUnjudgedIds,
     debugReportPath,
   };
 }

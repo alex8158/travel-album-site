@@ -11,13 +11,14 @@ import sharp from 'sharp';
 import { randomUUID } from 'crypto';
 import { getDb, closeDb } from '../../../database';
 
-const llm = vi.hoisted(() => ({ highlightReply: '' }));
+const llm = vi.hoisted(() => ({ highlightReply: '', sceneFail: false }));
 
 vi.mock('../vlmClient', async (orig) => ({
   ...(await orig<typeof import('../vlmClient')>()),
   isVLMAvailable: () => true,
   // sceneDedup reply for [#03, #06, #07, #08] in capture order: #07 repeats #06.
   callVLM: vi.fn(async ({ images }: { images: unknown[] }) => {
+    if (llm.sceneFail) throw new Error('Request timed out.');
     const decisions = Array.from({ length: images.length }, (_, i) =>
       i === 2 ? { index: i, decision: 'trash', reason: 'scene_redundant' } : { index: i, decision: 'keep' });
     return { text: JSON.stringify({ decisions }), provider: 'mock', model: 'm' };
@@ -87,6 +88,7 @@ describe('volleyball scene keeps a photo through sceneDedup + highlight evaluati
       similar_groups: [{ indices: [1, 2], best_index: 2 }],
       overexposed: [0],
     });
+    llm.sceneFail = false;
   });
   afterEach(() => closeDb());
 
@@ -115,5 +117,25 @@ describe('volleyball scene keeps a photo through sceneDedup + highlight evaluati
     await runHighlightEvaluation(trip);
     expect(status('p06')).toEqual({ status: 'trashed', trashed_reason: 'duplicate' });
     expect(status('p03')).toEqual({ status: 'trashed', trashed_reason: 'overexposure' });
+  });
+
+  it('a similar group keeps its last photo: the best is not trashed as overexposed after its group went as duplicates', async () => {
+    // stand-alone evaluation (no scene guard): group [#03, #06, #07] with best #06, and #06 flagged overexposed
+    llm.highlightReply = JSON.stringify({ highlights: [], similar_groups: [{ indices: [0, 1, 2], best_index: 1 }], overexposed: [1] });
+    await runHighlightEvaluation(trip);
+    expect(status('p03')).toEqual({ status: 'trashed', trashed_reason: 'duplicate' });
+    expect(status('p07')).toEqual({ status: 'trashed', trashed_reason: 'duplicate' });
+    expect(status('p06')).toEqual({ status: 'active', trashed_reason: null });
+    expect(status('p08').status).toBe('active');
+  });
+
+  it('photos whose scene could not be judged (scene dedup timed out) are kept and protected later', async () => {
+    llm.sceneFail = true;
+    const scene = await runSceneDedup(trip);
+    expect(scene.sceneUnjudgedIds.sort()).toEqual([id.p03, id.p06, id.p07, id.p08].sort());
+    expect(scene.totalTrashed).toBe(0);
+    llm.highlightReply = JSON.stringify({ highlights: [], similar_groups: [{ indices: [1, 3], best_index: 3 }], overexposed: [0] });
+    await runHighlightEvaluation(trip, { sceneKeptIds: [...scene.sceneKeptIds, ...scene.sceneUnjudgedIds] });
+    for (const k of ['p03', 'p06', 'p07', 'p08']) expect(status(k).status).toBe('active');
   });
 });

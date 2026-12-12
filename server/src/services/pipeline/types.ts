@@ -274,6 +274,8 @@ export interface PipelineResult {
   /** Review batches where the VLM suggested trashing every photo and the best one was kept. */
   aiReviewKeptBestOfAllTrashCount: number;
   sceneDedupTrashedCount: number;
+  /** Photos whose scene could not be judged (scene dedup request failed); kept and protected ("场景去重未完成"). */
+  sceneDedupUnjudgedCount: number;
   aiRefinementTrashedCount: number;
   /** Auto-trashed photos moved back to active at the start of this run to be re-evaluated. */
   reopenedAutoTrashedCount: number;

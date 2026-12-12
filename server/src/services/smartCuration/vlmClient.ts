@@ -56,6 +56,12 @@ export interface VLMRequest {
   prompt: string;
   /** Max output tokens, defaults to 2048. */
   maxTokens?: number;
+  /**
+   * SDK-level automatic retries for this request (Anthropic / OpenAI-compatible SDKs
+   * default to 2). Set 0 when the caller runs its own retry policy, so SDK retries
+   * and caller retries do not stack. Undefined keeps the SDK default.
+   */
+  maxRetries?: number;
 }
 
 export interface VLMResponse {
@@ -288,7 +294,7 @@ async function callAnthropic(req: VLMRequest): Promise<VLMResponse> {
     model,
     max_tokens: req.maxTokens ?? DEFAULT_MAX_TOKENS,
     messages: [{ role: 'user', content }],
-  });
+  }, req.maxRetries === undefined ? undefined : { maxRetries: req.maxRetries });
 
   // The response content is an array of blocks; we only care about text.
   // Concatenate any text blocks (in practice there is one).
@@ -355,7 +361,7 @@ async function callDashscope(req: VLMRequest): Promise<VLMResponse> {
     max_tokens: req.maxTokens ?? DEFAULT_MAX_TOKENS,
     temperature: 0,
     messages: [{ role: 'user', content }],
-  });
+  }, req.maxRetries === undefined ? undefined : { maxRetries: req.maxRetries });
 
   const text = response.choices[0]?.message?.content ?? '';
 
@@ -455,7 +461,7 @@ async function callOpenAI(req: VLMRequest): Promise<VLMResponse> {
     max_tokens: req.maxTokens ?? DEFAULT_MAX_TOKENS,
     temperature: 0,
     messages: [{ role: 'user', content }],
-  });
+  }, req.maxRetries === undefined ? undefined : { maxRetries: req.maxRetries });
 
   const text = response.choices[0]?.message?.content ?? '';
 
