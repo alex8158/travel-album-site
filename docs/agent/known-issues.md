@@ -550,6 +550,12 @@ Found 2026-12-11 on the isolated test4 copy: a 15-photo scene batch timed out; i
 * Smaller batches (8) did not remove the timeouts: qwen3.7-plus spends 3.5–7k output tokens of reasoning per call, so 8-photo calls took 60–110 s and 4 of 24 requests still hit 120 s (the split retry recovered all of them).
 * Evidence: `round44-scene/`.
 
+## 12r. Every photo is classified "other" on installs without the Python CLIP model and without AWS credentials (open, found 2026-12-13)
+* The classify stage tries Python CLIP (`analyze.py`, needs `server/python/.venv` and `python/models/clip-vit-base-patch32-onnx`), then AWS Rekognition (needs AWS credentials), then falls back to `category='other'` with `processing_error` "[rekognition-classify] Could not load credentials from any providers". There is no local classifier.
+* On the Ubuntu test machine neither exists (deploy guide section 7 is optional and says the traditional algorithms cover everything — not true for classification), so 154/154 photos of test3/4/5 are "other" from a technical fallback, not a judgment. The log line `classify: N/N classified` and `classifiedCount` count the fallback as success.
+* Consequence: tier selection only uses animal / landscape / people (`highlightTierSelector`), so no 精华 tier and no per-category slideshow is produced ("No tier candidates").
+* Not a regression: the classifier code is unchanged since `7bf0cef`. Evidence `round45-classify/`.
+
 ## 13. What Agents Should Update Here
 
 Agents should update this file when they discover:
