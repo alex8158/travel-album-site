@@ -249,3 +249,9 @@ Evidence: `travel-album-acceptance/g21/20261102T023422Z/round42-blur-review/` (p
 - AC 21. THE review prompt SHALL name the photos the local blur check marked `suspect` and ask the VLM to trash them as `blurry` unless the fine detail of the main subject is clearly crisp.
 - Known limitation accepted by the user: the VLM's decisions vary between runs (5 isolated runs: #19 trashed 1/2 with the final wording, #20 kept 5/5); the user trashes leftovers by hand.
 
+
+**2026-12-13 amendment (round 44, user ruling: scene dedup failure protection; not deployed yet):**
+- AC 22. THE sceneDedup stage SHALL send each batch once with SDK retries off; WHEN the request times out, it SHALL split the batch into two halves and send each once; rate-limit, authentication, unparseable and other failures SHALL NOT be retried.
+- AC 23. Photos of a part that is still not judged SHALL stay active, be reported as `sceneDedupUnjudgedCount` (「场景去重未完成（已保留）」) and be protected from every later highlight step, like scene representatives; a photo alone in its batch or half is its own scene and is protected too.
+- AC 24. WHEN the highlight evaluation has trashed the other members of a similar group, the group's last active photo SHALL NOT be trashed by the survivor dedup or the overexposure step.
+- AC 25. Batches default to 8 photos (max 10, `SMART_CURATION_SCENE_DEDUP_BATCH_SIZE` / `_MAX_BATCH`), concurrency 3, timeout 120 s. The prompt keeps different species, individuals or body colours apart (light/white-balance shifts excepted), treats a shared background or close capture time as no evidence of a duplicate, keeps clearly different poses or compositions, and keeps both when unsure; it lists each photo's local sharpness score as a hint for choosing within one scene and asks for a note when a clearly lower-scored photo is kept. Each batch logs file names, size, duration, failure kind, requests and tokens.

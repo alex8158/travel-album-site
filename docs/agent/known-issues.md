@@ -543,6 +543,13 @@ Found 2026-12-08 on the Ubuntu test album `test3` (26 DJI photos): 3 kept, 23 tr
 * 重新处理 only looked at active photos, so earlier automatic trash decisions were never revisited; now automatic trash is re-evaluated and manual trash is kept.
 * 2026-12-10 amendment: `blurThreshold` 450 (user ruling on test3 #17, #20, #21); the review prompt names local `suspect` photos for a close sharpness check and treats underwater frames of only rock / reef / sand as `low_video_value`. The VLM still varies between runs (#19 trashed in 1 of 2 runs, #20 kept in 5 of 5).
 * Evidence: `round42-blur-review/` (per-photo table, isolated Ubuntu runs, mutations).
+## 12q. Scene dedup timeouts removed whole subjects; SDK retries were hidden; round 44 (local `8377aef`, not deployed)
+Found 2026-12-11 on the isolated test4 copy: a 15-photo scene batch timed out; its photos were not scene representatives, so the highlight evaluation trashed 10 of them, including the whole lionfish group (0087–0089: members as duplicates of 0088, then 0088 as overexposed) and the only red sea slug (0078).
+* The OpenAI-compatible SDK retries a timed-out request twice by default (`maxRetries` 2), silently: one failing call cost up to 3 × 120 s. `callVLM` now takes a per-request `maxRetries`; scene dedup passes 0 and runs its own policy (split once on timeout, no retry for rate limit / auth / parse).
+* Unjudged photos and photos alone in a batch are protected like scene representatives; a similar group's last photo survives the later steps.
+* Smaller batches (8) did not remove the timeouts: qwen3.7-plus spends 3.5–7k output tokens of reasoning per call, so 8-photo calls took 60–110 s and 4 of 24 requests still hit 120 s (the split retry recovered all of them).
+* Evidence: `round44-scene/`.
+
 ## 13. What Agents Should Update Here
 
 Agents should update this file when they discover:
