@@ -91,7 +91,9 @@ function createDashScopeClient(): BedrockClient {
         max_tokens: options.maxTokens ?? 1024,
         messages: [{ role: 'user', content }],
       });
-
+      if (response.usage) {
+        options.onUsage?.({ inputTokens: response.usage.prompt_tokens, outputTokens: response.usage.completion_tokens });
+      }
       return response.choices[0]?.message?.content ?? '';
     },
   };
@@ -125,7 +127,9 @@ function createOpenAIProviderClient(): BedrockClient {
         max_tokens: options.maxTokens ?? 1024,
         messages: [{ role: 'user', content }],
       });
-
+      if (response.usage) {
+        options.onUsage?.({ inputTokens: response.usage.prompt_tokens, outputTokens: response.usage.completion_tokens });
+      }
       return response.choices[0]?.message?.content ?? '';
     },
   };

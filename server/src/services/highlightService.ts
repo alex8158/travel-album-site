@@ -138,7 +138,7 @@ import {
   ProviderConfig,
   LLMProviderType,
 } from './llmPairReviewer';
-import { resizeForAnalysis, extractJSON } from './bedrockClient';
+import { resizeForAnalysis, extractJSON, formatUsage } from './bedrockClient';
 import { v4 as uuidv4 } from 'uuid';
 import { getDb } from '../database';
 
@@ -329,11 +329,14 @@ async function invokeProviderForBatch(
   images: Array<{ base64: string; mediaType: 'image/jpeg' }>,
   photos: BatchablePhoto[],
 ): Promise<BatchResult> {
+  let usage: { inputTokens?: number; outputTokens?: number } | null = null;
   const responseText = await provider.client.invokeModel({
     images,
     prompt: HIGHLIGHT_BATCH_PROMPT,
     maxTokens: 2048,
+    onUsage: (u) => { usage = u; },
   });
+  console.log(`[highlightService] VLM call provider=${provider.type} photos=${images.length} ${formatUsage(usage)}`);
   const raw = extractJSON<unknown>(responseText);
   const validated = validateRawBatchResponse(raw);
   return mapRawToBatchResult(validated, photos);

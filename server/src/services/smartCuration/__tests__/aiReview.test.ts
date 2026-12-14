@@ -122,9 +122,10 @@ describe('runAIReview (smart-curation 需求 10)', () => {
   it('the prompt asks for a category by main subject with the diver rules', () => {
     const p = buildReviewPrompt(5);
     expect(p).toMatch(/"category" for its main subject — judge what the photographer meant to show, not the area or number of objects/);
-    expect(p).toMatch(/If a person and an animal matter about equally, choose "people"/);
-    expect(p).toMatch(/including a small macro subject; a diver only in the background or for scale does not change this/);
-    expect(p).toMatch(/underwater scenes such as reefs, caves and wrecks, even with a few fish/);
+    expect(p).toMatch(/both main subjects of similar importance, choose "people"/);
+    expect(p).toMatch(/A hand, fin, other body part or diving gear that only appears by chance does not make a photo "people"/);
+    expect(p).toMatch(/Close-ups of a single coral colony, bubble coral or coral polyps, and of sea anemones, feather stars \(crinoids\) or sponges are "animal"/);
+    expect(p).toMatch(/An underwater frame without a clear animal subject is "landscape"; do not assume an animal just because the photo is underwater/);
     expect(p).toMatch(/The category never decides keep or trash/);
   });
 

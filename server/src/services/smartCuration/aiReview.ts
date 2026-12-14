@@ -280,10 +280,10 @@ Apart from the rules above, when in doubt, KEEP. Keeping every photo in a batch 
 Give every photo a "score" from 1 (worst) to 10 (best) for its overall quality as a travel photo.
 
 Also give every photo a "category" for its main subject — judge what the photographer meant to show, not the area or number of objects:
-- "people": a person is the main subject (divers, swimmers, travellers, group photos). If a person and an animal matter about equally, choose "people".
-- "animal": an animal is the main subject (fish, nudibranchs, shrimp, crabs, octopus, sharks, any land animal), including a small macro subject; a diver only in the background or for scale does not change this.
-- "landscape": scenery — nature, cities, buildings, or underwater scenes such as reefs, caves and wrecks, even with a few fish.
-- "other": none of these (food, products, equipment, documents …).
+- "people": a person is the main subject (divers, swimmers, travellers, group photos). If a person and an animal are both main subjects of similar importance, choose "people". A hand, fin, other body part or diving gear that only appears by chance does not make a photo "people".
+- "animal": an animal is the main subject (fish, nudibranchs, shrimp, crabs, octopus, sharks, any land animal), including a small macro subject. Close-ups of a single coral colony, bubble coral or coral polyps, and of sea anemones, feather stars (crinoids) or sponges are "animal". A diver's hand, fin or body part at the edge of the frame does not change this.
+- "landscape": scenery — nature, cities, buildings, or underwater scenes such as a reef panorama, caves, a whole wreck, rocks or sand. An underwater frame without a clear animal subject is "landscape"; do not assume an animal just because the photo is underwater.
+- "other": recognised content that is none of these (food, products, equipment, documents …).
 The category never decides keep or trash.
 
 RESPOND IN THIS EXACT JSON FORMAT (one entry per photo, ordered to match the input):

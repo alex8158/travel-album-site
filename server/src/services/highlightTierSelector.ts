@@ -15,7 +15,7 @@
  */
 
 import { getDb } from '../database';
-import { extractJSON, resizeForAnalysis } from './bedrockClient';
+import { extractJSON, resizeForAnalysis, formatUsage } from './bedrockClient';
 import { detectConfiguredProviders, ProviderConfig } from './llmPairReviewer';
 import { getStorageProvider } from '../storage/factory';
 import { publishTierSlideshow } from './tierSlideshowProvenance';
@@ -415,14 +415,17 @@ async function invokeTierVLM(
   for (const provider of providerChain) {
     for (let attempt = 1; attempt <= 2; attempt++) {
       try {
+        let usage: { inputTokens?: number; outputTokens?: number } | null = null;
         const responseText = await provider.client.invokeModel({
           images,
           prompt,
           maxTokens: 2048,
+          onUsage: (u) => { usage = u; },
         });
         console.log(
           `[tierSelector] VLM call succeeded via provider '${provider.type}'` +
-            (attempt > 1 ? ` (attempt ${attempt})` : ''),
+            (attempt > 1 ? ` (attempt ${attempt})` : '') +
+            ` photos=${images.length} ${formatUsage(usage)}`,
         );
         return responseText;
       } catch (err) {

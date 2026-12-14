@@ -13,6 +13,17 @@ export interface BedrockInvokeOptions {
   images: Array<{ base64: string; mediaType: string }>;
   prompt: string;
   maxTokens?: number;
+  /**
+   * Called with the token usage when the provider reports it. Clients that do not
+   * know the usage never call it, so callers record "unknown", never zero.
+   */
+  onUsage?: (usage: { inputTokens?: number; outputTokens?: number }) => void;
+}
+
+/** Format a usage record for logs: numbers when known, "unknown" otherwise. */
+export function formatUsage(u: { inputTokens?: number; outputTokens?: number } | null | undefined): string {
+  const f = (v: number | undefined) => (typeof v === 'number' ? String(v) : 'unknown');
+  return `inputTokens=${f(u?.inputTokens)} outputTokens=${f(u?.outputTokens)}`;
 }
 
 export interface BedrockClient {
