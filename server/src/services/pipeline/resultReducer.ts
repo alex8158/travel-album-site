@@ -58,7 +58,7 @@ export function reduce(
     const finalStatus = trashedReasons.length > 0 ? 'trashed' : 'active';
 
     // Classification: use assessment or fallback
-    const finalCategory = ctx.classification?.category ?? 'other';
+    const finalCategory = ctx.classification?.category ?? 'unclassified';
     const categorySource = ctx.classification?.source ?? 'fallback';
 
     // Blur: use assessment or fallback

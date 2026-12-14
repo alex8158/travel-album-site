@@ -95,6 +95,7 @@ vi.mock('../coverSelector', () => ({
 
 vi.mock('../pythonAnalyzer', () => ({
   isPythonAvailable: mockIsPythonAvailable,
+  getPythonUnavailableReason: () => 'mocked: python unavailable',
   analyzeImages: mockAnalyzeImages,
 }));
 
@@ -298,6 +299,32 @@ describe('runTripProcessingPipeline integration', () => {
     vi.clearAllMocks();
     delete process.env.VIDEO_EDIT_AUTO;
     delete process.env.VIDEO_ENHANCE_AUTO;
+  });
+
+  describe('Classification fallback (2026-12: unclassified, no repeated dead calls)', () => {
+    it('an unusable Rekognition is called once; photos are unclassified, never counted as classified', async () => {
+      setupTestData('trip-cls', 0, 3);
+      mockAssessClassification.mockRejectedValue(new Error('Could not load credentials from any providers'));
+      const result = await runTripProcessingPipeline('trip-cls');
+      expect(mockAssessClassification).toHaveBeenCalledTimes(1);
+      const cats = getDb().prepare("SELECT category FROM media_items WHERE trip_id = 'trip-cls' ORDER BY id").all() as Array<{ category: string }>;
+      expect(cats.map((c) => c.category)).toEqual(['unclassified', 'unclassified', 'unclassified']);
+      expect(result.categoryStats).toMatchObject({ unclassified: 3, other: 0 });
+      expect(result.classifiedCount).toBe(0); // a technical fallback is not a classification
+      expect(result.classificationStats).toMatchObject({ total: 3, bySource: { none: 3, clip: 0, rekognition: 0, qwen: 0, manual: 0 } });
+      expect(result.classificationStats!.unclassifiedReasons.notReviewed).toBe(3);
+    });
+
+    it('a transient Rekognition error does not stop it for the other photos', async () => {
+      setupTestData('trip-cls2', 0, 3);
+      mockAssessClassification
+        .mockRejectedValueOnce(new Error('ThrottlingException: Rate exceeded'))
+        .mockResolvedValue({ category: 'animal', categoryScores: null, source: 'rekognition' });
+      const result = await runTripProcessingPipeline('trip-cls2');
+      expect(mockAssessClassification).toHaveBeenCalledTimes(3);
+      expect(result.classificationStats).toMatchObject({ byCategory: { animal: 2, unclassified: 1 }, bySource: { rekognition: 2, none: 1 } });
+      expect(result.classifiedCount).toBe(2);
+    });
   });
 
   describe('Stage ordering', () => {

@@ -40,6 +40,7 @@ import type {
 } from './smartCurationEngine';
 import type { VLMCallStats } from '../pipeline/types';
 import { recordVLMSuccess, recordVLMFailure, recordVLMSkippedStage } from '../pipeline/types';
+import { applyVlmCategory, isRealCategory, type RealCategory } from '../categorySource';
 
 // ---------------------------------------------------------------------------
 // Public types
@@ -57,6 +58,13 @@ export interface AIReviewResult {
   failedUnreviewedCount: number;
   /** Batches where the VLM suggested trashing every photo; the best one was kept for review. */
   keptBestOfAllTrashCount: number;
+  /** Categories the VLM returned / that were written (manual and classifier results win). */
+  categoriesReturned: number;
+  categoriesApplied: number;
+  /** Reviewed photos whose reply had no valid category. */
+  categoryMissingMediaIds: string[];
+  /** Photos of batches that failed for another reason than a timeout. */
+  failedUnreviewedMediaIds: string[];
   /** Media ids behind the counts above (for logs and the per-photo report). */
   timedOutMediaIds: string[];
   keptBestOfAllTrashMediaIds: string[];
@@ -125,6 +133,8 @@ interface BatchDecision {
   reason: TrashReason | null;
   /** Optional 1–10 overall quality from the VLM; null when absent or invalid. */
   score?: number | null;
+  /** Main-subject category from the VLM; null when absent or invalid (never fails the review). */
+  category?: RealCategory | null;
 }
 
 // ---------------------------------------------------------------------------
@@ -269,11 +279,18 @@ Apart from the rules above, when in doubt, KEEP. Keeping every photo in a batch 
 
 Give every photo a "score" from 1 (worst) to 10 (best) for its overall quality as a travel photo.
 
+Also give every photo a "category" for its main subject — judge what the photographer meant to show, not the area or number of objects:
+- "people": a person is the main subject (divers, swimmers, travellers, group photos). If a person and an animal matter about equally, choose "people".
+- "animal": an animal is the main subject (fish, nudibranchs, shrimp, crabs, octopus, sharks, any land animal), including a small macro subject; a diver only in the background or for scale does not change this.
+- "landscape": scenery — nature, cities, buildings, or underwater scenes such as reefs, caves and wrecks, even with a few fish.
+- "other": none of these (food, products, equipment, documents …).
+The category never decides keep or trash.
+
 RESPOND IN THIS EXACT JSON FORMAT (one entry per photo, ordered to match the input):
 {
   "results": [
-    {"index": 0, "decision": "keep", "score": 7},
-    {"index": 1, "decision": "trash", "reason": "blurry", "score": 2},
+    {"index": 0, "decision": "keep", "score": 7, "category": "animal"},
+    {"index": 1, "decision": "trash", "reason": "blurry", "score": 2, "category": "people"},
     ...
   ]
 }
@@ -360,8 +377,10 @@ export function parseReviewResponse(
       typeof e.score === 'number' && Number.isFinite(e.score) && e.score >= 1 && e.score <= 10
         ? e.score
         : null;
+    // An invalid or missing category is ignored; it never invalidates the review.
+    const category = isRealCategory(e.category) ? e.category : null;
     if (decision === 'keep') {
-      decisions[idx] = { candidateIndex: idx, decision: 'keep', reason: null, score };
+      decisions[idx] = { candidateIndex: idx, decision: 'keep', reason: null, score, category };
     } else {
       const reason = e.reason;
       if (typeof reason !== 'string') return null;
@@ -371,6 +390,7 @@ export function parseReviewResponse(
         decision: 'trash',
         reason: reason as TrashReason,
         score,
+        category,
       };
     }
   }
@@ -509,6 +529,10 @@ export async function runAIReview(
       timedOutCount: 0,
       failedUnreviewedCount: 0,
       keptBestOfAllTrashCount: 0,
+      categoriesReturned: 0,
+      categoriesApplied: 0,
+      categoryMissingMediaIds: [],
+      failedUnreviewedMediaIds: [],
       timedOutMediaIds: [],
       keptBestOfAllTrashMediaIds: [],
       debugReportPath: '',
@@ -530,6 +554,10 @@ export async function runAIReview(
       timedOutCount: 0,
       failedUnreviewedCount: 0,
       keptBestOfAllTrashCount: 0,
+      categoriesReturned: 0,
+      categoriesApplied: 0,
+      categoryMissingMediaIds: [],
+      failedUnreviewedMediaIds: [],
       timedOutMediaIds: [],
       keptBestOfAllTrashMediaIds: [],
       debugReportPath: '',
@@ -560,10 +588,13 @@ export async function runAIReview(
   // Build CurationDecisions per photo. The decisions array stays ordered to
   // match `candidates`.
   const decisions: CurationDecision[] = [];
+  const vlmCategories: Array<{ mediaId: string; category: RealCategory }> = [];
+  const categoryMissingMediaIds: string[] = [];
   const batchStatuses: ReviewBatchStatus[] = [];
   const timedOutMediaIds: string[] = [];
   const keptBestOfAllTrashMediaIds: string[] = [];
   let failedUnreviewedCount = 0;
+  const failedUnreviewedMediaIds: string[] = [];
   for (let b = 0; b < batches.length; b++) {
     const batch = batches[b];
     const baseIndex = b * BATCH_SIZE;
@@ -595,7 +626,7 @@ export async function runAIReview(
       const timedOut = !msg.toLowerCase().includes('parse') && isTimeoutMessage(msg);
       batchStatuses[b] = timedOut ? 'not_reviewed_timeout' : 'not_reviewed_error';
       if (timedOut) timedOutMediaIds.push(...batch.map((c) => c.mediaId));
-      else failedUnreviewedCount += batch.length;
+      else { failedUnreviewedCount += batch.length; failedUnreviewedMediaIds.push(...batch.map((c) => c.mediaId)); }
       // Categorize failure for the shared tracker
       if (vlmTracker) {
         const lower = msg.toLowerCase();
@@ -626,6 +657,10 @@ export async function runAIReview(
 
     for (const d of batchDecisions) {
       const candidate = batch[d.candidateIndex];
+      if (result.status === 'fulfilled') {
+        if (d.category) vlmCategories.push({ mediaId: candidate.mediaId, category: d.category });
+        else categoryMissingMediaIds.push(candidate.mediaId);
+      }
       decisions.push({
         mediaId: candidate.mediaId,
         decision: d.decision,
@@ -650,6 +685,19 @@ export async function runAIReview(
 
   // Persist the trash decisions atomically — same pattern as Phase 1.
   applyDecisions(decisions);
+
+  // Categories from the same reply (manual and CLIP / Rekognition categories win).
+  let categoriesApplied = 0;
+  if (vlmCategories.length > 0) {
+    const db = getDb();
+    db.transaction(() => {
+      for (const c of vlmCategories) if (applyVlmCategory(db, c.mediaId, c.category)) categoriesApplied++;
+    })();
+  }
+  console.log(
+    `[aiReview] trip=${tripId} categories: ${vlmCategories.length} returned, ${categoriesApplied} applied, ` +
+    `${vlmCategories.length - categoriesApplied} kept (manual or classifier), ${categoryMissingMediaIds.length} missing in reply`
+  );
 
   // Debug report (uses the same writer as Phase 1; the
   // `groupId='review-batch-N'` lets you tell them apart in the report).
@@ -700,6 +748,10 @@ export async function runAIReview(
     timedOutCount,
     failedUnreviewedCount,
     keptBestOfAllTrashCount: keptBestOfAllTrashMediaIds.length,
+    categoriesReturned: vlmCategories.length,
+    categoriesApplied,
+    categoryMissingMediaIds,
+    failedUnreviewedMediaIds,
     timedOutMediaIds,
     keptBestOfAllTrashMediaIds,
     debugReportPath,

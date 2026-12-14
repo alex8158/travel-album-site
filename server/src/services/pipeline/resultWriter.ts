@@ -1,6 +1,7 @@
 import { v4 as uuidv4 } from 'uuid';
 import { getDb } from '../../database';
 import type { PerImageFinalDecision } from './types';
+import { readCategoryState, resolveWrittenCategory, setCategorySource } from '../categorySource';
 
 export interface WriteResult {
   updatedCount: number;
@@ -66,10 +67,14 @@ export function writeDecisions(
         : null;
 
     try {
+      // Manual categories win; an 'unclassified' result keeps an earlier valid category.
+      const state = readCategoryState(db, d.mediaId);
+      const producedSource = d.categorySource === 'python' ? 'clip' : d.categorySource === 'rekognition' ? 'rekognition' : null;
+      const written = resolveWrittenCategory(state, d.finalCategory, producedSource);
       const result = updateMediaStmt.run(
         d.finalBlurStatus,
         d.sharpnessScore,
-        d.finalCategory,
+        written.category,
         d.finalStatus,
         trashedReason,
         d.processingError,
@@ -85,14 +90,20 @@ export function writeDecisions(
 
       count += result.changes;
 
-      // Safe to update tags — we know the media_item exists
-      deleteCategoryTagsStmt.run(d.mediaId);
-      insertTagStmt.run(
-        uuidv4(),
-        d.mediaId,
-        `category:${d.finalCategory}`,
-        now,
-      );
+      // Safe to update tags — we know the media_item exists. A kept category (manual or
+      // earlier valid result) keeps its tags so its origin stays recognisable.
+      if (written.changed) {
+        deleteCategoryTagsStmt.run(d.mediaId);
+        insertTagStmt.run(
+          uuidv4(),
+          d.mediaId,
+          `category:${written.category}`,
+          now,
+        );
+        setCategorySource(db, d.mediaId, written.source);
+      } else if (written.source === 'manual' && state.source !== 'manual') {
+        setCategorySource(db, d.mediaId, 'manual'); // legacy manual edit: make it explicit
+      }
     } catch (perItemErr) {
       console.warn(`[resultWriter] Failed for ${d.mediaId}: ${perItemErr}`);
       skipped++;

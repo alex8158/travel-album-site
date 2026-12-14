@@ -536,3 +536,19 @@ describe('Trash API with auth', () => {
     });
   });
 });
+
+describe('PUT /api/media/:id/category (2026-12: manual categories are marked and kept)', () => {
+  afterEach(() => closeDb());
+  it('stores the category and marks it manual', async () => {
+    const owner = createTestUser();
+    const tripId = createTrip(owner.userId);
+    const mediaId = createMedia(tripId, owner.userId, 'active');
+    getDb().prepare("UPDATE media_items SET category = 'unclassified' WHERE id = ?").run(mediaId);
+    const res = await request(await listenLocal(app)).put(`/api/media/${mediaId}/category`).set('Authorization', `Bearer ${owner.token}`).send({ category: 'animal' });
+    expect(res.status).toBe(200);
+    expect(res.body.category).toBe('animal');
+    const tag = getDb().prepare("SELECT tag_name FROM media_tags WHERE media_id = ? AND tag_name LIKE 'category_source:%'").get(mediaId) as { tag_name: string };
+    expect(tag.tag_name).toBe('category_source:manual');
+  });
+});
+

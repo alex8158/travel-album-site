@@ -11,6 +11,7 @@ const CATEGORY_LABELS: Record<string, string> = {
   animal: '动物',
   landscape: '风景',
   other: '其他',
+  unclassified: '未分类',
 };
 
 export default function ProcessingLog({ uploadCount, result, onClose }: ProcessingLogProps) {

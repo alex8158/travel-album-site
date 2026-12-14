@@ -5,6 +5,7 @@ import { getStorageProvider } from '../../storage/factory';
 import { TempPathCache } from '../../helpers/tempPathCache';
 import {
   isPythonAvailable,
+  getPythonUnavailableReason,
   analyzeImages,
   PythonAnalyzeResult,
 } from '../pythonAnalyzer';
@@ -27,6 +28,7 @@ import { runAiRefinement } from '../aiImageOptimizer';
 import { runAIReview, runAIFinalDedup, runSceneDedup } from '../smartCuration';
 import { runGlobalSimilarity } from '../smartCuration/globalSimilarity';
 import { sceneProtectedIds } from '../smartCuration/sceneDedup';
+import { summarizeTripCategories } from '../categorySource';
 import { isVLMAvailable, getVLMTimeoutMs } from '../smartCuration/vlmClient';
 import { reduce } from './resultReducer';
 import { runHighlightEvaluation } from '../highlightService';
@@ -105,6 +107,20 @@ export function reopenAutoTrashedImages(db: Database.Database, tripId: string): 
     }
   })();
   return reopened;
+}
+
+/** A classifier error that will repeat for every photo (credentials / permission), so stop calling it. */
+export function isClassifierUnavailableError(message: string): boolean {
+  const m = message.toLowerCase();
+  return (
+    m.includes('could not load credentials') ||
+    m.includes('credential') ||
+    m.includes('accessdenied') ||
+    m.includes('access denied') ||
+    m.includes('unrecognizedclient') ||
+    m.includes('security token') ||
+    m.includes('not authorized')
+  );
 }
 
 // ---------------------------------------------------------------------------
@@ -191,9 +207,16 @@ async function runClassifyStage(
     }
   }
 
+  // Rekognition: once it is clearly unusable (no credentials, access denied), do not
+  // call it again for every photo of this run.
+  let rekognitionUnavailable: string | null = null;
   // Apply classification per image
   for (const ctx of contexts) {
     if (!ctx.downloadOk || !ctx.localPath) continue;
+    if (rekognitionUnavailable && !pythonResults.get(ctx.mediaId)?.category) {
+      ctx.classification = { category: 'unclassified', categoryScores: null, source: 'fallback', error: `rekognition unavailable: ${rekognitionUnavailable}` };
+      continue;
+    }
 
     try {
       // Try Python result first
@@ -219,9 +242,10 @@ async function runClassifyStage(
       } catch (rekErr) {
         const rekMsg = rekErr instanceof Error ? rekErr.message : String(rekErr);
         ctx.processingErrors.push(`[rekognition-classify] ${rekMsg}`);
-        // Both Python and Rekognition failed — fallback
+        if (isClassifierUnavailableError(rekMsg)) rekognitionUnavailable = rekMsg;
+        // Both Python and Rekognition failed — no valid category (the AI review may add one)
         ctx.classification = {
-          category: 'other',
+          category: 'unclassified',
           categoryScores: null,
           source: 'fallback',
           error: rekMsg,
@@ -560,8 +584,21 @@ export async function runTripProcessingPipeline(
     t0 = Date.now();
     try {
       await runClassifyStage(contexts, pythonResults);
-      const classifiedCount = contexts.filter(c => c.classification !== null).length;
-      console.log(`[pipeline] classify: ${classifiedCount}/${contexts.length} classified, ${Date.now() - t0}ms`);
+      const bySource = { python: 0, rekognition: 0 };
+      for (const c of contexts) {
+        if (c.classification?.source === 'python') bySource.python++;
+        else if (c.classification?.source === 'rekognition') bySource.rekognition++;
+      }
+      const classifiedCount = bySource.python + bySource.rekognition;
+      const firstError = contexts.find((c) => c.classification?.category === 'unclassified')?.classification?.error;
+      console.log(
+        `[pipeline] classify: ${classifiedCount}/${contexts.length} classified (clip=${bySource.python}, rekognition=${bySource.rekognition}), ` +
+        `${contexts.length - classifiedCount} unclassified` +
+        (classifiedCount < contexts.length
+          ? ` (python: ${isPythonAvailable() ? 'available' : getPythonUnavailableReason() ?? 'unavailable'}; rekognition: ${(firstError ?? 'n/a').slice(0, 120)})`
+          : '') +
+        `, ${Date.now() - t0}ms`
+      );
       onProgress('classify', 'complete', `${classifiedCount} classified`);
     } catch (err) {
       const msg = err instanceof Error ? err.message : String(err);
@@ -734,6 +771,8 @@ export async function runTripProcessingPipeline(
     let aiReviewTimedOutCount = 0;
     let aiReviewFailedUnreviewedCount = 0;
     let aiReviewKeptBestOfAllTrashCount = 0;
+    const reviewUnreviewedIds = new Set<string>();
+    const reviewCategoryMissingIds = new Set<string>();
     try {
       const reviewResult = await runAIReview(tripId, {
         onProgress: (_stage, status, detail) => {
@@ -746,6 +785,8 @@ export async function runTripProcessingPipeline(
       aiReviewTimedOutCount = reviewResult.timedOutCount;
       aiReviewFailedUnreviewedCount = reviewResult.failedUnreviewedCount;
       aiReviewKeptBestOfAllTrashCount = reviewResult.keptBestOfAllTrashCount;
+      for (const id of [...reviewResult.timedOutMediaIds, ...reviewResult.failedUnreviewedMediaIds]) reviewUnreviewedIds.add(id);
+      for (const id of reviewResult.categoryMissingMediaIds) reviewCategoryMissingIds.add(id);
       console.log(
         `[pipeline] aiReview: ${reviewResult.totalTrashed} trashed from ` +
         `${reviewResult.totalProcessed} images, ${reviewResult.vlmCallsMade} VLM calls, ` +
@@ -865,25 +906,24 @@ export async function runTripProcessingPipeline(
         }
       }
     }
-    const classifiedCount = decisions.filter(
-      d => d.finalCategory !== null
-    ).length;
+    // set from the final categories below (a technical fallback is not a classification)
+    let classifiedCount = 0;
     const downloadFailedCount = contexts.filter(c => !c.downloadOk).length;
     const partialFailureCount = contexts.filter(
       c => c.processingErrors.length > 0 && c.downloadOk
     ).length;
 
-    const categoryStats = { people: 0, animal: 0, landscape: 0, other: 0 };
-    for (const d of decisions) {
-      if (d.finalStatus === 'active') {
-        const cat = d.finalCategory as keyof typeof categoryStats;
-        if (cat in categoryStats) {
-          categoryStats[cat]++;
-        } else {
-          categoryStats.other++;
-        }
-      }
-    }
+    // Final categories from the database: the AI review may have classified photos the
+    // classify stage left unclassified, and manual categories are kept.
+    const { categoryStats, classificationStats } = summarizeTripCategories(db, tripId, {
+      unreviewedIds: reviewUnreviewedIds,
+      missingIds: reviewCategoryMissingIds,
+    });
+    classifiedCount = classificationStats.total - classificationStats.byCategory.unclassified;
+    console.log(
+      `[pipeline] categories trip=${tripId}: ${JSON.stringify(classificationStats.byCategory)} ` +
+      `sources=${JSON.stringify(classificationStats.bySource)} unclassifiedReasons=${JSON.stringify(classificationStats.unclassifiedReasons)}`
+    );
 
     // ---- Post-processing stages ----
 
@@ -1269,6 +1309,7 @@ export async function runTripProcessingPipeline(
       optimizedCount,
       classifiedCount,
       categoryStats,
+      classificationStats,
       compiledCount,
       failedCount,
       skippedCount,

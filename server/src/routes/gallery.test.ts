@@ -479,6 +479,18 @@ describe('GET /api/trips/:id/gallery', () => {
       expect(ids).toContain(img3);
     });
 
+    it('category=unclassified returns unclassified photos and photos without a category', async () => {
+      const tripId = createTrip(owner.userId);
+      const a = createMediaItem(tripId, 'image');
+      const b = createMediaItem(tripId, 'image');
+      const c = createMediaItem(tripId, 'image');
+      setCategory(a, 'unclassified');
+      setCategory(c, 'animal');
+      const res = await request(await local()).get(`/api/trips/${tripId}/gallery?category=unclassified`);
+      expect(res.status).toBe(200);
+      expect(res.body.images.map((i: any) => i.item.id).sort()).toEqual([a, b].sort());
+    });
+
     it('should return all media when no category parameter is provided', async () => {
       const tripId = createTrip(owner.userId);
 

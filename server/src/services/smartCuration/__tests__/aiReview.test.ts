@@ -5,7 +5,7 @@ import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest';
 import { v4 as uuidv4 } from 'uuid';
 import { getDb, closeDb } from '../../../database';
 
-const vlm = vi.hoisted(() => ({ available: true, calls: [] as number[], failSize: -1, garbleSize: -1, allTrashSize: -1, failMessage: 'request timed out', prompts: [] as string[] }));
+const vlm = vi.hoisted(() => ({ available: true, calls: [] as number[], failSize: -1, garbleSize: -1, allTrashSize: -1, failMessage: 'request timed out', prompts: [] as string[], categoryMode: 'none' as 'none' | 'valid' | 'invalid' }));
 vi.mock('../vlmClient', () => ({
   isVLMAvailable: () => vlm.available,
   callVLM: vi.fn(async ({ images, prompt }: { images: unknown[]; prompt: string }) => {
@@ -20,7 +20,8 @@ vi.mock('../vlmClient', () => ({
     }
     if (n === vlm.garbleSize) return { text: 'not json', provider: 'mock', model: 'm' };
     // trash the first photo of every batch as blurry, keep the rest
-    const results = Array.from({ length: n }, (_, i) => (i === 0 ? { index: 0, decision: 'trash', reason: 'blurry' } : { index: i, decision: 'keep' }));
+    const cat = (i: number) => (vlm.categoryMode === 'valid' ? { category: i % 2 ? 'people' : 'animal' } : vlm.categoryMode === 'invalid' ? { category: 'fish' } : {});
+    const results = Array.from({ length: n }, (_, i) => (i === 0 ? { index: 0, decision: 'trash', reason: 'blurry', ...cat(i) } : { index: i, decision: 'keep', ...cat(i) }));
     return { text: JSON.stringify({ results }), provider: 'mock', model: 'm' };
   }),
 }));
@@ -34,7 +35,7 @@ describe('runAIReview (smart-curation 需求 10)', () => {
   const ids: string[] = [];
   beforeEach(() => {
     vlm.available = true; vlm.calls = []; vlm.failSize = -1; vlm.garbleSize = -1; vlm.allTrashSize = -1;
-    vlm.failMessage = 'request timed out'; vlm.prompts = [];
+    vlm.failMessage = 'request timed out'; vlm.prompts = []; vlm.categoryMode = 'none';
     const db = getDb(); const now = Date.now();
     tripId = `air-trip-${uuidv4().slice(0, 8)}`;
     db.prepare(`INSERT INTO trips (id, title, created_at, updated_at) VALUES (?, 't', ?, ?)`).run(tripId, new Date(now).toISOString(), new Date(now).toISOString());
@@ -47,6 +48,7 @@ describe('runAIReview (smart-curation 需求 10)', () => {
   });
   afterEach(() => {
     const db = getDb();
+    db.prepare('DELETE FROM media_tags WHERE media_id IN (SELECT id FROM media_items WHERE trip_id = ?)').run(tripId);
     db.prepare('DELETE FROM media_items WHERE trip_id = ?').run(tripId);
     db.prepare('DELETE FROM trips WHERE id = ?').run(tripId);
     closeDb();
@@ -97,6 +99,35 @@ describe('runAIReview (smart-curation 需求 10)', () => {
     expect(r.totalTrashed).toBe(8 + 1); // 4 + 4 from the full batches, 1 from the batch of 2
   });
 
+  it('categories from the review reply are stored (source qwen); a manual category is kept', async () => {
+    vlm.categoryMode = 'valid';
+    const db = getDb();
+    db.prepare("UPDATE media_items SET category = 'landscape' WHERE id = ?").run(ids[3]);
+    db.prepare("INSERT INTO media_tags (id, media_id, tag_name, created_at) VALUES (?, ?, 'category_source:manual', ?)").run(uuidv4(), ids[3], new Date().toISOString());
+    const r = await runAIReview(tripId);
+    expect(r).toMatchObject({ categoriesReturned: 12, categoriesApplied: 11, categoryMissingMediaIds: [] });
+    const cats = rows().map((x) => (db.prepare('SELECT category FROM media_items WHERE id = ?').get(x.id) as { category: string }).category);
+    expect(cats.slice(0, 5)).toEqual(['animal', 'people', 'animal', 'landscape', 'animal']); // ids[3] manual stays landscape
+    const src = db.prepare("SELECT tag_name FROM media_tags WHERE media_id = ? AND tag_name LIKE 'category_source:%'").get(ids[0]) as { tag_name: string };
+    expect(src.tag_name).toBe('category_source:qwen');
+  });
+
+  it('an invalid or missing category never invalidates the quality decisions', async () => {
+    vlm.categoryMode = 'invalid';
+    const r = await runAIReview(tripId);
+    expect(r).toMatchObject({ totalTrashed: 3, vlmCallsFailed: 0, categoriesReturned: 0 });
+    expect(r.categoryMissingMediaIds).toHaveLength(12);
+  });
+
+  it('the prompt asks for a category by main subject with the diver rules', () => {
+    const p = buildReviewPrompt(5);
+    expect(p).toMatch(/"category" for its main subject — judge what the photographer meant to show, not the area or number of objects/);
+    expect(p).toMatch(/If a person and an animal matter about equally, choose "people"/);
+    expect(p).toMatch(/including a small macro subject; a diver only in the background or for scale does not change this/);
+    expect(p).toMatch(/underwater scenes such as reefs, caves and wrecks, even with a few fish/);
+    expect(p).toMatch(/The category never decides keep or trash/);
+  });
+
   it('suspect photos (local blur check) are named in the prompt of their batch', async () => {
     getDb().prepare("UPDATE media_items SET blur_status = 'suspect' WHERE id IN (?, ?)").run(ids[1], ids[7]);
     await runAIReview(tripId);
@@ -136,8 +167,8 @@ describe('runAIReview (smart-curation 需求 10)', () => {
   it('parses the optional score and tolerates its absence', () => {
     const d = parseReviewResponse(JSON.stringify({ results: [{ index: 0, decision: 'keep', score: 8 }, { index: 1, decision: 'trash', reason: 'blurry' }] }), 2);
     expect(d).toEqual([
-      { candidateIndex: 0, decision: 'keep', reason: null, score: 8 },
-      { candidateIndex: 1, decision: 'trash', reason: 'blurry', score: null },
+      { candidateIndex: 0, decision: 'keep', reason: null, score: 8, category: null },
+      { candidateIndex: 1, decision: 'trash', reason: 'blurry', score: null, category: null },
     ]);
   });
 

@@ -42,16 +42,16 @@ describe('reduce (Property 3)', () => {
         expect(d.finalStatus).toBe(expected.length > 0 ? 'trashed' : 'active');
         expect(d.finalBlurStatus).toBe(r.blur?.blurStatus ?? 'suspect');
         expect(d.sharpnessScore).toBe(r.blur?.sharpnessScore ?? null);
-        expect(d.finalCategory).toBe(r.classification?.category ?? 'other');
+        expect(d.finalCategory).toBe(r.classification?.category ?? 'unclassified'); // 2026-12: no result is 'unclassified', not 'other'
         expect(d.categorySource).toBe(r.classification?.source ?? 'fallback');
         expect(d.processingError).toBe(r.errors.length ? r.errors.join('; ') : null);
       });
     }), { numRuns: 300 });
   });
 
-  it('all assessments missing: active, category other, blur suspect (fallback)', () => {
+  it('all assessments missing: active, unclassified, blur suspect (fallback)', () => {
     const [d] = reduce([{ mediaId: 'x', tripId: 't', filePath: 'f', localPath: null, downloadOk: false, processingErrors: [], index: 0, blur: null, overexposure: null, classification: null }], null, null);
-    expect(d).toMatchObject({ finalStatus: 'active', trashedReasons: [], finalCategory: 'other', finalBlurStatus: 'suspect', categorySource: 'fallback', blurSource: null });
+    expect(d).toMatchObject({ finalStatus: 'active', trashedReasons: [], finalCategory: 'unclassified', finalBlurStatus: 'suspect', categorySource: 'fallback', blurSource: null });
   });
 
   it('suspect blur alone never trashes (only blurry does)', () => {

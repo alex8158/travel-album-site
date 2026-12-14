@@ -6,6 +6,7 @@ import { authMiddleware, requireAuth } from '../middleware/auth';
 import { TripRow } from '../helpers/tripRow';
 import { getStorageProvider } from '../storage/factory';
 import { clearHighlightTierForPhotos } from '../services/highlightService';
+import { setManualCategory, type RealCategory } from '../services/categorySource';
 
 const router = Router();
 
@@ -186,7 +187,8 @@ router.put('/media/:id/category', authMiddleware, requireAuth, (req: Request, re
       }
     }
 
-    db.prepare('UPDATE media_items SET category = ? WHERE id = ?').run(category, mediaId);
+    // Marked manual: later automatic processing never overwrites it.
+    setManualCategory(db, String(mediaId), category as RealCategory);
 
     const updated = db.prepare('SELECT * FROM media_items WHERE id = ?').get(mediaId) as MediaItemRow;
     return res.json(rowToMediaItem(updated));

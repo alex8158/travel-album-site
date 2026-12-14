@@ -17,6 +17,8 @@ export interface ProcessResult {
     animal: number;
     landscape: number;
     other: number;
+    /** Photos without a valid category (absent in results written before 2026-12). */
+    unclassified?: number;
   };
   compiledCount: number;
   failedCount: number;
@@ -302,6 +304,9 @@ export default function ProcessTrigger({ tripId, autoStart, onProcessed }: Proce
               <li>动物：{result.categoryStats.animal} 张</li>
               <li>风景：{result.categoryStats.landscape} 张</li>
               <li>其他：{result.categoryStats.other} 张</li>
+              {typeof result.categoryStats.unclassified === 'number' && (
+                <li>未分类：{result.categoryStats.unclassified} 张</li>
+              )}
             </ul>
           )}
         </div>

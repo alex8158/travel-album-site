@@ -56,11 +56,14 @@ router.get('/:id/gallery', authMiddleware, (req: Request, res: Response) => {
     : '';
   const tagClause = normalizedTag ? 'AND mt.tag_name = ?' : '';
 
-  // Category filter: ?category=landscape|animal|people|other
-  const validCategories = ['landscape', 'animal', 'people', 'other'];
+  // Category filter: ?category=landscape|animal|people|other|unclassified
+  // ('unclassified' also matches rows that never got a category)
+  const validCategories = ['landscape', 'animal', 'people', 'other', 'unclassified'];
   const rawCategory = req.query.category as string | undefined;
   const category = rawCategory && validCategories.includes(rawCategory) ? rawCategory : null;
-  const categoryClause = category ? 'AND m.category = ?' : '';
+  const categoryClause = category
+    ? (category === 'unclassified' ? 'AND (m.category = ? OR m.category IS NULL)' : 'AND m.category = ?')
+    : '';
 
   // Get all duplicate groups for this trip
   const groupRows = db.prepare(

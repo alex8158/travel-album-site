@@ -41,7 +41,7 @@ import type {
 
 type FilterMode = 'all' | 'highlights' | 'similar-groups' | 'tier';
 
-type CategoryTab = 'all' | 'landscape' | 'animal' | 'people' | 'other';
+type CategoryTab = 'all' | 'landscape' | 'animal' | 'people' | 'other' | 'unclassified';
 type VideoTab = 'original' | 'compiled';
 
 const CATEGORY_LABELS: Record<CategoryTab, string> = {
@@ -50,9 +50,13 @@ const CATEGORY_LABELS: Record<CategoryTab, string> = {
   animal: '动物',
   people: '人物',
   other: '其他',
+  unclassified: '未分类',
 };
-
-const CATEGORY_TABS: CategoryTab[] = ['all', 'landscape', 'animal', 'people', 'other'];
+const CATEGORY_TABS: CategoryTab[] = ['all', 'landscape', 'animal', 'people', 'other', 'unclassified'];
+/** Stored category → tab; no value or an unknown value means not classified. */
+function categoryTabOf(cat: string | null | undefined): CategoryTab {
+  return cat === 'landscape' || cat === 'animal' || cat === 'people' || cat === 'other' ? cat : 'unclassified';
+}
 
 
 interface GroupMemberImage {
@@ -646,15 +650,8 @@ export default function MyGalleryPage() {
   const compiledVideos = data?.compiledVideos ?? [];
 
   const categoryCounts = useMemo(() => {
-    const counts: Record<CategoryTab, number> = { all: images.length, landscape: 0, animal: 0, people: 0, other: 0 };
-    for (const img of images) {
-      const cat = img.item.category as CategoryTab | undefined;
-      if (cat && cat in counts) {
-        counts[cat]++;
-      } else {
-        counts.other++;
-      }
-    }
+    const counts: Record<CategoryTab, number> = { all: images.length, landscape: 0, animal: 0, people: 0, other: 0, unclassified: 0 };
+    for (const img of images) counts[categoryTabOf(img.item.category)]++;
     return counts;
   }, [images]);
 
@@ -675,13 +672,7 @@ export default function MyGalleryPage() {
       return [];
     }
     if (activeCategory === 'all') return base;
-    return base.filter((img) => {
-      const cat = img.item.category;
-      if (activeCategory === 'other') {
-        return !cat || cat === 'other';
-      }
-      return cat === activeCategory;
-    });
+    return base.filter((img) => categoryTabOf(img.item.category) === activeCategory);
   }, [images, activeCategory, filterMode, highlights, similarGroups]);
 
   // Lookup maps for fast highlight badge / similar group rendering.
@@ -1509,7 +1500,7 @@ export default function MyGalleryPage() {
                         cursor: 'pointer',
                       }}
                     >
-                      {CATEGORY_LABELS[(img.item.category as CategoryTab) || 'other']}
+                      {CATEGORY_LABELS[categoryTabOf(img.item.category)]}
                     </button>
                     {categoryPickerMediaId === img.item.id && (
                       <div

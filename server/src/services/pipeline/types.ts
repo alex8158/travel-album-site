@@ -8,7 +8,8 @@ export type BlurSource = 'python' | 'node';
 // --- Assessment Types (pure data, no side effects) ---
 
 export interface ClassificationAssessment {
-  category: ImageCategory;
+  /** 'unclassified' when no classifier produced a valid result. */
+  category: ImageCategory | 'unclassified';
   categoryScores: Record<string, number> | null;
   source: ClassifySource;
   error?: string;
@@ -83,7 +84,7 @@ export type TrashReason = 'blur' | 'overexposure' | 'duplicate' | 'global_simila
 export interface PerImageFinalDecision {
   mediaId: string;
   finalBlurStatus: 'clear' | 'suspect' | 'blurry';
-  finalCategory: ImageCategory;
+  finalCategory: ImageCategory | 'unclassified';
   finalStatus: 'active' | 'trashed';
   trashedReasons: TrashReason[];
   overexposureSeverity?: 'none' | 'mild' | 'severe';
@@ -282,7 +283,10 @@ export interface PipelineResult {
   analyzedCount: number;
   optimizedCount: number;
   classifiedCount: number;
-  categoryStats: { people: number; animal: number; landscape: number; other: number };
+  /** Active photos per final category (after the AI review, which also classifies). */
+  categoryStats: { people: number; animal: number; landscape: number; other: number; unclassified: number };
+  /** Final categories of all photos, their sources and why some stayed unclassified. */
+  classificationStats?: import('../categorySource').ClassificationStats;
   compiledCount: number;
   failedCount: number;
   skippedCount: number;
