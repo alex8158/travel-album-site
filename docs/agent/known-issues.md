@@ -555,6 +555,7 @@ Found 2026-12-11 on the isolated test4 copy: a 15-photo scene batch timed out; i
 * On the Ubuntu test machine neither exists (deploy guide section 7 is optional and says the traditional algorithms cover everything — not true for classification), so 154/154 photos of test3/4/5 are "other" from a technical fallback, not a judgment. The log line `classify: N/N classified` and `classifiedCount` count the fallback as success.
 * Consequence: tier selection only uses animal / landscape / people (`highlightTierSelector`), so no 精华 tier and no per-category slideshow is produced ("No tier candidates").
 * Not a regression: the classifier code is unchanged since `7bf0cef`. Evidence `round45-classify/`.
+* Round 46 (local `5612c65`, not deployed): the AI review reply now carries the category; `unclassified` replaces the fake `other`; manual categories are marked (`category_source:manual` tag; older edits recognised by a category / `category:` tag mismatch). Isolated test3/4/5: 140 of 140 reviewed photos classified by Qwen, 14 locally trashed ones unclassified; tier selection and animal slideshows produced for test4 and test5. Evidence `round46-classify/`.
 
 ## 13. What Agents Should Update Here
 

@@ -94,7 +94,7 @@ cd .. && git checkout -- server/package.json client/package.json server/package-
 git status --short    # 只剩 ?? server/python/.venv/（Python 环境，正常，不要删）
 ```
 
-Python 机器学习环境（`server/python/.venv`）不用动；没有它时去重和模糊检测会自动改用传统算法。
+Python 机器学习环境（`server/python/.venv`）不用动；没有它时去重和模糊检测会自动改用传统算法，照片分类则依次改用 AWS Rekognition（有凭证时）和 AI 审片，都没有结果时记为「未分类」（见 `docs/deploy-ubuntu-24.04.md` 第 7 节）。
 
 ## 5. 配置 `server/.env`
 
