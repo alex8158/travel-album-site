@@ -90,7 +90,25 @@ export interface SceneDedupResult {
    * or a non-timeout failure). They stay active and must be protected by later stages.
    */
   sceneUnjudgedIds: string[];
+  /** Second pass over the survivors across batch and split boundaries (see runSeamReview). */
+  seamReview?: SeamReviewStats;
   debugReportPath: string;
+}
+/** Counters of the seam review (second pass), for logs and the pipeline summary. */
+export interface SeamReviewStats {
+  /** Windows sent to the VLM (each holds at least one pair the first pass never compared). */
+  windows: number;
+  requests: number;
+  /** Requests that timed out or failed. */
+  failedRequests: number;
+  trashed: number;
+  /** Trash decisions refused by the safety rules (see acceptSeamDecisions). */
+  refused: number;
+  /** First-pass unjudged photos that the seam review judged. */
+  newlyJudged: number;
+  inputTokens: number;
+  outputTokens: number;
+  ms: number;
 }
 
 export interface SceneDedupOptions {
@@ -103,6 +121,8 @@ export interface SceneDedupOptions {
   vlmCallStats?: VLMCallStats;
   /** Shared temp path cache to avoid re-downloading images from storage. */
   tempCache?: import('../../helpers/tempPathCache').TempPathCache;
+  /** Run the seam review after the first pass (default true). */
+  seamReview?: boolean;
 }
 
 /** Trash reasons accepted from the VLM in this stage. */
@@ -813,6 +833,87 @@ export async function judgeBatchWithFallback(
 }
 
 // ---------------------------------------------------------------------------
+// Seam review: second pass across batch and split boundaries (round 49)
+// ---------------------------------------------------------------------------
+/**
+ * The first pass only compares photos inside one request. A burst cut by a batch
+ * boundary, by the split of a timed-out batch, or left in a half that timed out
+ * again was never compared (round 48: 13 of 24 kept duplicate groups).
+ *
+ * The seam review re-batches the survivors of the first pass, in the same order, so
+ * that each window holds photos the first pass never compared with each other.
+ * A window boundary is placed, whenever possible, between two survivors of the same
+ * judged first-pass part (that pair was already compared, so nothing is lost there),
+ * near the middle of that part so both windows see it. A part the first pass did not
+ * judge is only cut when it does not fit otherwise. Windows that only hold
+ * already-compared photos are not sent. One pass, no further rounds.
+ *
+ * @param unitOf   first-pass part (unit) of each survivor, in candidate order
+ * @param judged   per unit: true when the first pass judged it
+ * @returns windows as lists of survivor positions
+ */
+export function planSeamWindows(unitOf: readonly number[], judged: readonly boolean[], windowSize: number): number[][] {
+  const n = unitOf.length;
+  const size = Math.max(2, windowSize);
+  const compared = (a: number, b: number) => unitOf[a] === unitOf[b] && judged[unitOf[a]] === true;
+  const freeCut = (c: number) => compared(c - 1, c); // cut between survivor c-1 and c
+  // Midpoint (exclusive end of the first half) of the part each survivor belongs to.
+  const firstHalfEnd: number[] = new Array(n);
+  for (let a = 0; a < n;) {
+    let b = a; while (b < n && unitOf[b] === unitOf[a]) b++;
+    for (let k = a; k < b; k++) firstHalfEnd[k] = a + Math.ceil((b - a) / 2);
+    a = b;
+  }
+  const windows: number[][] = [];
+  let i = 0;
+  while (i < n) {
+    const j = Math.min(i + size, n);
+    let c = j;
+    if (j < n) {
+      // Latest free cut that leaves at least half of its part to the next window (so the
+      // next seam is seen with context on both sides); otherwise the latest free cut;
+      // otherwise a forced cut at the window size.
+      let fallback = -1;
+      c = -1;
+      for (let k = j; k >= i + 2; k--) {
+        if (!freeCut(k)) continue;
+        if (fallback === -1) fallback = k;
+        if (k <= firstHalfEnd[k]) { c = k; break; }
+      }
+      if (c === -1) c = fallback !== -1 ? fallback : j;
+    }
+    const w = Array.from({ length: c - i }, (_, k) => i + k);
+    if (w.some((a, x) => w.slice(x + 1).some((b) => !compared(a, b)))) windows.push(w);
+    i = c;
+  }
+  return windows;
+}
+export type SeamRefusal = 'no_same_as' | 'same_as_not_kept' | 'already_compared';
+/**
+ * Safety rules for a seam-review reply. A photo is trashed only when the reply names
+ * the photo it duplicates ("sameAs"), that photo is kept in the same reply (so the
+ * scene keeps a photo), and the first pass never compared the two (a first-pass
+ * "different scenes" verdict is not overturned). Every removal therefore rests on one
+ * direct comparison with a photo that stays; no similarity chain is built.
+ *
+ * @param unitOf   first-pass unit of each window member
+ * @param judged   per unit: true when the first pass judged it
+ */
+export function acceptSeamDecisions(
+  unitOf: readonly number[],
+  judged: readonly boolean[],
+  decisions: readonly BatchDecision[],
+): Array<{ trash: boolean; sameAs: number | null; refused?: SeamRefusal }> {
+  return decisions.map((d, i) => {
+    if (d.decision !== 'trash') return { trash: false, sameAs: null };
+    const t = d.sameAs;
+    if (t == null) return { trash: false, sameAs: null, refused: 'no_same_as' };
+    if (decisions[t]?.decision !== 'keep') return { trash: false, sameAs: t, refused: 'same_as_not_kept' };
+    if (unitOf[i] === unitOf[t] && judged[unitOf[i]] === true) return { trash: false, sameAs: t, refused: 'already_compared' };
+    return { trash: true, sameAs: t };
+  });
+}
+// ---------------------------------------------------------------------------
 // Main entry point
 // ---------------------------------------------------------------------------
 
@@ -940,6 +1041,8 @@ export async function runSceneDedup(
   const sceneKeptIds: string[] = [];
   const sceneUnjudgedIds: string[] = [];
   const batchModes: string[] = new Array(batches.length);
+  /** First-pass parts per batch, in candidate order (input of the seam review). */
+  const unitsByBatch: Array<Array<{ judged: boolean; failureKind?: SceneFailureKind; members: CurationCandidate[]; trashedIds: Set<string> }>> = new Array(batches.length);
   let requestsSent = 0;
   let splitRetries = 0;
   let inputTokens = 0;
@@ -962,6 +1065,16 @@ export async function runSceneDedup(
     vlmCallsFailed += outcome.requests - outcome.parts.filter((p) => p.status === 'judged').length;
     if (outcome.retries > 0 && vlmTracker) recordVLMFailure(vlmTracker, 'sceneDedup', 'timeout');
     batchModes[b] = outcome.mode;
+    unitsByBatch[b] = outcome.parts.map((part) => ({
+      judged: part.status === 'judged',
+      failureKind: part.failureKind,
+      members: part.indices.map((i) => batch[i]),
+      trashedIds: new Set(
+        part.status === 'judged'
+          ? part.indices.filter((_, k) => part.decisions![k].decision === 'trash').map((i) => batch[i].mediaId)
+          : [],
+      ),
+    }));
     const names = (idx: number[]) => idx.map((i) => batch[i].originalFilename).join(',');
     for (const part of outcome.parts) {
       inputTokens += part.inputTokens ?? 0;
@@ -1025,6 +1138,113 @@ export async function runSceneDedup(
   }
 
   applyDecisions(decisions);
+  // Second pass across batch and split boundaries; a failure here keeps the first-pass result.
+  const seamModes: string[] = [];
+  let seamWindows: CurationCandidate[][] = [];
+  let seamStats: SeamReviewStats | undefined;
+  async function runSeamReview(): Promise<SeamReviewStats> {
+    const tStart = Date.now();
+    // Parts that failed for another reason than a timeout (rate limit, auth, unparseable
+    // reply) are not retried here either (failure policy, user ruling 2026-12).
+    const units = unitsByBatch.flatMap((u) => u ?? []).filter((u) => u.judged || !u.failureKind || u.failureKind === 'timeout');
+    const judgedFlags = units.map((u) => u.judged);
+    const survivors: CurationCandidate[] = [];
+    const unitOf: number[] = [];
+    units.forEach((u, ui) => u.members.forEach((c) => {
+      if (!u.trashedIds.has(c.mediaId)) { survivors.push(c); unitOf.push(ui); }
+    }));
+    const windows = planSeamWindows(unitOf, judgedFlags, batchSize);
+    seamWindows = windows.map((w) => w.map((k) => survivors[k]));
+    const stats: SeamReviewStats = { windows: windows.length, requests: 0, failedRequests: 0, trashed: 0, refused: 0, newlyJudged: 0, inputTokens: 0, outputTokens: 0, ms: 0 };
+    console.log(
+      `[sceneDedup] seam review: ${survivors.length} survivors in ${units.length} first-pass parts ` +
+      `(${judgedFlags.filter((j) => !j).length} not judged) → ${windows.length} windows (size ${batchSize})`
+    );
+    const trashIds = new Set<string>();
+    const judgedNow = new Set<string>();
+    const label = (k: number) => `${survivors[k].originalFilename}@p${unitOf[k] + 1}${judgedFlags[unitOf[k]] ? '' : '(unjudged)'}`;
+    const score = (c: CurationCandidate) => Math.round(c.sharpnessScore ?? 0);
+    async function processWindow(w: number): Promise<void> {
+      const win = windows[w];
+      const tw = Date.now();
+      console.log(`[sceneDedup] seam ${w + 1}/${windows.length} n=${win.length} files=${win.map(label).join(',')}`);
+      const outcome = await judgeBatchWithFallback(win.length, async (indices) =>
+        evaluateBatch(indices.map((i) => survivors[win[i]]), sharedTempCache ?? undefined));
+      stats.requests += outcome.requests;
+      stats.failedRequests += outcome.requests - outcome.parts.filter((p) => p.status === 'judged').length;
+      seamModes[w] = outcome.mode;
+      for (const part of outcome.parts) {
+        stats.inputTokens += part.inputTokens ?? 0;
+        stats.outputTokens += part.outputTokens ?? 0;
+        const members = part.indices.map((i) => win[i]);
+        if (part.status === 'judged' && vlmTracker) recordVLMSuccess(vlmTracker, 'sceneDedup');
+        else if (part.status === 'unjudged' && vlmTracker) recordVLMFailure(vlmTracker, 'sceneDedup', failureForTracker[part.failureKind ?? 'other']);
+        console.log(
+          `[sceneDedup] seam ${w + 1}/${windows.length} part n=${members.length} status=${part.status} ms=${part.ms}` +
+          (part.failureKind ? ` failure=${part.failureKind} (${(part.failureMessage ?? '').slice(0, 120)})` : '') +
+          (part.inputTokens != null ? ` inputTokens=${part.inputTokens} outputTokens=${part.outputTokens}` : '') +
+          ` files=${members.map(label).join(',')}`
+        );
+        if (part.status !== 'judged') continue;
+        const accepted = acceptSeamDecisions(members.map((k) => unitOf[k]), judgedFlags, part.decisions!);
+        accepted.forEach((a, x) => {
+          const c = survivors[members[x]];
+          const note = part.decisions![x].note;
+          judgedNow.add(c.mediaId);
+          if (a.trash) {
+            const kept = survivors[members[a.sameAs!]];
+            trashIds.add(c.mediaId);
+            stats.trashed++;
+            console.log(
+              `[sceneDedup] seam trash ${c.originalFilename} (score ${score(c)}) same scene as ${kept.originalFilename} (score ${score(kept)})` +
+              (note ? ` note: ${note}` : '')
+            );
+            const entry = decisions.find((d) => d.mediaId === c.mediaId);
+            if (entry) { entry.decision = 'trash'; entry.reason = 'scene_redundant'; entry.groupId = `scene-seam-${w + 1}`; }
+          } else if (a.refused) {
+            stats.refused++;
+            const target = a.sameAs != null ? survivors[members[a.sameAs]]?.originalFilename : undefined;
+            console.log(`[sceneDedup] seam keep ${c.originalFilename}: trash refused (${a.refused}${target ? `, sameAs ${target}` : ''})`);
+          } else if (note) {
+            console.log(`[sceneDedup] seam keep ${c.originalFilename} note: ${note}`);
+          }
+        });
+      }
+      console.log(`[sceneDedup] seam ${w + 1}/${windows.length} n=${win.length} mode=${outcome.mode} requests=${outcome.requests} ms=${Date.now() - tw}`);
+    }
+    for (let ws = 0; ws < windows.length; ws += SCENE_DEDUP_CONCURRENCY) {
+      const idx = Array.from({ length: Math.min(SCENE_DEDUP_CONCURRENCY, windows.length - ws) }, (_, k) => ws + k);
+      await Promise.allSettled(idx.map((w) => processWindow(w)));
+      onProgress('sceneDedup', 'progress', `seam review ${Math.min(ws + SCENE_DEDUP_CONCURRENCY, windows.length)}/${windows.length}`);
+    }
+    applyDecisions(decisions.filter((d) => trashIds.has(d.mediaId)));
+    // Protection sets: a photo trashed now is no longer a representative; a first-pass
+    // unjudged photo that the seam review judged and kept becomes a representative.
+    const unjudgedBefore = new Set(sceneUnjudgedIds);
+    const newlyKept = [...judgedNow].filter((id) => unjudgedBefore.has(id) && !trashIds.has(id));
+    stats.newlyJudged = [...judgedNow].filter((id) => unjudgedBefore.has(id)).length;
+    const prune = (arr: string[], drop: (id: string) => boolean) => { const rest = arr.filter((id) => !drop(id)); arr.length = 0; arr.push(...rest); };
+    prune(sceneKeptIds, (id) => trashIds.has(id));
+    prune(sceneUnjudgedIds, (id) => trashIds.has(id) || judgedNow.has(id));
+    sceneKeptIds.push(...newlyKept);
+    vlmCallsMade += stats.requests - stats.failedRequests;
+    vlmCallsFailed += stats.failedRequests;
+    stats.ms = Date.now() - tStart;
+    console.log(
+      `[sceneDedup] seam review done: windows=${stats.windows}, requests=${stats.requests}, failed=${stats.failedRequests}, ` +
+      `trashed=${stats.trashed}, refused=${stats.refused}, newlyJudged=${stats.newlyJudged}, ` +
+      `inputTokens=${stats.inputTokens}, outputTokens=${stats.outputTokens}, ms=${stats.ms}`
+    );
+    return stats;
+  }
+  if (options?.seamReview !== false) {
+    try {
+      seamStats = await runSeamReview();
+    } catch (err) {
+      const msg = err instanceof Error ? err.message : String(err);
+      console.error(`[sceneDedup] seam review failed, first-pass result kept: ${msg}`);
+    }
+  }
 
   // Debug report.
   // groupType records how the batch was judged: judged / single / split (timed out,
@@ -1034,6 +1254,8 @@ export async function runSceneDedup(
     groupType: batchModes[i] ?? 'failed',
     candidateCount: b.length,
   }));
+  // Seam windows: groupType 'seam-<mode>'; only photos the seam review trashed carry its groupId.
+  seamWindows.forEach((w, i) => groupSummaries.push({ groupId: `scene-seam-${i + 1}`, groupType: `seam-${seamModes[i] ?? 'failed'}`, candidateCount: w.length }));
 
   let debugReportPath = '';
   try {
@@ -1061,7 +1283,10 @@ export async function runSceneDedup(
     `failed=${vlmCallsFailed}, elapsed=${elapsedMs}ms, ` +
     `processed=${totalProcessed}, kept=${totalKept}, trashed=${totalTrashed}, ` +
     `requests=${requestsSent}, splitRetries=${splitRetries}, unjudged=${sceneUnjudgedIds.length}, ` +
-    `inputTokens=${inputTokens}, outputTokens=${outputTokens}`
+    `inputTokens=${inputTokens}, outputTokens=${outputTokens}` +
+    (seamStats ? `, seamWindows=${seamStats.windows}, seamRequests=${seamStats.requests}, seamFailed=${seamStats.failedRequests}, ` +
+      `seamTrashed=${seamStats.trashed}, seamRefused=${seamStats.refused}, seamInputTokens=${seamStats.inputTokens}, ` +
+      `seamOutputTokens=${seamStats.outputTokens}, seamMs=${seamStats.ms}` : '')
   );
 
   onProgress(
@@ -1080,6 +1305,7 @@ export async function runSceneDedup(
     embeddingsUsed,
     sceneKeptIds,
     sceneUnjudgedIds,
+    seamReview: seamStats,
     debugReportPath,
   };
 }

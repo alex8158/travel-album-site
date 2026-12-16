@@ -41,7 +41,7 @@ describe('sceneDedup (live implementation of smart-curation 需求 12)', () => {
   it('AC 1/2/4/11/12: active photos by created_at ascending, one VLM call per batch, redundant ones soft-deleted as scene_redundant, own debug report', async () => {
     photos(18);
     const before = rows();
-    const r = await runSceneDedup(tripId);
+    const r = await runSceneDedup(tripId, { seamReview: false }); // first pass only; the seam review has its own tests
     expect(vlm.batches.reduce((a, b) => a + b, 0)).toBe(18);
     expect([...vlm.batches].sort((a, b) => b - a)).toEqual([8, 8, 2]); // default target 8 (2026-12, was 15), no embeddings → fixed split
     const after = rows();
@@ -75,8 +75,10 @@ describe('sceneDedup (live implementation of smart-curation 需求 12)', () => {
   it('AC 9: a failed batch keeps every photo and counts vlmCallsFailed', async () => {
     photos(4); vlm.fail = true; // "request timed out": the batch is split once, both halves time out too
     const r = await runSceneDedup(tripId);
-    expect(vlm.batches).toEqual([4, 2, 2]);
-    expect(r.vlmCallsFailed).toBe(3);
+    // the seam review gives the unjudged photos one more window (split once again), then stops
+    expect(vlm.batches).toEqual([4, 2, 2, 4, 2, 2]);
+    expect(r.vlmCallsFailed).toBe(6);
+    expect(r.seamReview).toMatchObject({ windows: 1, requests: 3, failedRequests: 3, trashed: 0 });
     expect(rows().every((x) => x.status === 'active')).toBe(true);
     expect(r.sceneUnjudgedIds.sort()).toEqual(rows().map((x) => x.id).sort());
     expect(r.sceneKeptIds).toEqual([]);

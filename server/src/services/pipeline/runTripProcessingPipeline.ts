@@ -838,7 +838,12 @@ export async function runTripProcessingPipeline(
         `[pipeline] sceneDedup: ${sceneResult.totalTrashed} trashed from ` +
         `${sceneResult.totalProcessed} images, ${sceneResult.vlmCallsMade} VLM calls, ` +
         `${sceneResult.vlmCallsFailed} batch failures, ${sceneResult.batchesProcessed} batches ` +
-        `(merging=${sceneResult.embeddingsUsed ? 'on' : 'off'}), ${Date.now() - t0}ms`
+        `(merging=${sceneResult.embeddingsUsed ? 'on' : 'off'}), ${Date.now() - t0}ms` +
+        (sceneResult.seamReview
+          ? `; seam review: ${sceneResult.seamReview.windows} windows, ${sceneResult.seamReview.requests} requests, ` +
+            `${sceneResult.seamReview.trashed} trashed, ${sceneResult.seamReview.refused} refused, ` +
+            `${sceneResult.sceneUnjudgedIds.length} still unjudged`
+          : '')
       );
       onProgress('sceneDedup', 'complete', `${sceneResult.totalTrashed} trashed`);
     } catch (err) {

@@ -129,7 +129,7 @@ describe('runSceneDedup with the failure policy', () => {
   it('SDK retries are off; scores reach the prompt; a timed-out batch is split and its judged half applied', async () => {
     const ids = photos(10); // one batch of 8 + one of 2
     vlm.behaviour = (n) => (n === 8 ? 'Request timed out.' : null);
-    const r = await runSceneDedup(tripId);
+    const r = await runSceneDedup(tripId, { seamReview: false }); // first pass only
     expect(vlm.calls.map((c) => c.n).sort()).toEqual([2, 4, 4, 8]); // batches 1 and 2 run together; then the halves of batch 1
     expect(vlm.calls.every((c) => c.maxRetries === 0)).toBe(true);
     expect(vlm.calls.find((c) => c.n === 2)!.prompt).toMatch(/photo 0: 308\n {2}photo 1: 309/);
@@ -143,7 +143,7 @@ describe('runSceneDedup with the failure policy', () => {
   it('photos of a half that fails again are unjudged: kept and reported; the other half is applied', async () => {
     const ids = photos(8);
     vlm.behaviour = (n) => (n === 8 || vlm.calls.filter((c) => c.n === 4).length === 1 ? 'Request timed out.' : null);
-    const r = await runSceneDedup(tripId);
+    const r = await runSceneDedup(tripId, { seamReview: false }); // first pass only
     expect(r.sceneUnjudgedIds.sort()).toEqual(ids.slice(0, 4).sort());
     expect(ids.slice(0, 4).map(status)).toEqual(['active', 'active', 'active', 'active']);
     expect(status(ids[5])).toBe('trashed');
