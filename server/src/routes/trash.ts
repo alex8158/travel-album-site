@@ -64,11 +64,19 @@ router.put('/trips/:id/media/trash', authMiddleware, requireAuth, (req: Request,
   }
 });
 
-// GET /api/trips/:id/trash — Return all trashed media items for a trip
+// GET /api/trips/:id/trash — Return all trashed media items for a trip (owner or admin only; the trash zone
+// of a public trip is not public)
 router.get('/trips/:id/trash', authMiddleware, requireAuth, (req: Request, res: Response, next: NextFunction) => {
   try {
     const db = getDb();
     const tripId = req.params.id;
+    const trip = db.prepare('SELECT * FROM trips WHERE id = ?').get(tripId) as TripRow | undefined;
+    if (!trip) {
+      throw new AppError(404, 'NOT_FOUND', '旅行不存在');
+    }
+    if (req.user!.role !== 'admin' && trip.user_id !== req.user!.userId) {
+      return res.status(403).json({ error: { code: 'FORBIDDEN', message: '无权操作此资源' } });
+    }
 
     const rows = db.prepare(
       "SELECT * FROM media_items WHERE trip_id = ? AND status = 'trashed'"
