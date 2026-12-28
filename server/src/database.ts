@@ -950,6 +950,21 @@ function initTables(db: Database.Database): void {
     END;
   `);
 
+  // Migration: user restore protection (trash-zone 需求 1, round 56). A row means the
+  // user restored this photo from the trash zone, so no automatic step may trash it
+  // again (services/userKeeps.ts). Additive only; older code ignores the table.
+  db.exec(`
+    CREATE TABLE IF NOT EXISTS media_user_keeps (
+      media_id TEXT PRIMARY KEY REFERENCES media_items(id) ON DELETE CASCADE,
+      trip_id TEXT NOT NULL REFERENCES trips(id) ON DELETE CASCADE,
+      kept_by TEXT NOT NULL,
+      source TEXT NOT NULL CHECK (source IN ('restore', 'batch_restore', 'manual_protect')),
+      prev_reason TEXT,
+      created_at TEXT NOT NULL
+    );
+    CREATE INDEX IF NOT EXISTS idx_media_user_keeps_trip ON media_user_keeps(trip_id);
+  `);
+
   // Cleanup zombie processing jobs (running/queued) left from previous server instance
   try {
     const now = new Date().toISOString();

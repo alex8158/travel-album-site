@@ -7,6 +7,7 @@ import { TripRow } from '../helpers/tripRow';
 import { getStorageProvider } from '../storage/factory';
 import { clearHighlightTierForPhotos } from '../services/highlightService';
 import { setManualCategory, type RealCategory } from '../services/categorySource';
+import { addUserKeep, removeUserKeep } from '../services/userKeeps';
 
 const router = Router();
 
@@ -46,12 +47,28 @@ router.put('/trips/:id/media/trash', authMiddleware, requireAuth, (req: Request,
       return res.status(403).json({ error: { code: 'FORBIDDEN', message: '无权操作此资源' } });
     }
 
-    // Update matching active media items belonging to this trip
+    // Update matching active media items belonging to this trip. A manual delete also
+    // cancels restore protection (trash-zone 需求 1 AC 6), in the same transaction: if
+    // either write fails, the photo stays active and protected.
     const placeholders = mediaIds.map(() => '?').join(',');
-    const result = db.prepare(
-      `UPDATE media_items SET status = 'trashed', trashed_reason = 'manual'
-       WHERE trip_id = ? AND id IN (${placeholders}) AND status = 'active'`
-    ).run(tripId, ...mediaIds);
+    const result = db.transaction(() => {
+      const ids = (db.prepare(
+        `SELECT id FROM media_items WHERE trip_id = ? AND id IN (${placeholders}) AND status = 'active'`
+      ).all(tripId, ...mediaIds) as Array<{ id: string }>).map((r) => r.id);
+      const update = db.prepare(
+        `UPDATE media_items SET status = 'trashed', trashed_reason = 'manual' WHERE id = ? AND status = 'active'`
+      );
+      let changes = 0;
+      let unkept = 0;
+      for (const mediaId of ids) {
+        if (update.run(mediaId).changes > 0) {
+          changes++;
+          if (removeUserKeep(db, mediaId)) unkept++;
+        }
+      }
+      if (unkept > 0) console.log(`[userKeeps] tripId=${tripId} manual trash cancelled protection of ${unkept} photo(s) userId=${req.user!.userId}`);
+      return { changes };
+    })();
 
     // Cascade: clear highlight tier flag for trashed photos
     if (result.changes > 0) {
@@ -151,15 +168,49 @@ router.put('/media/:id/restore', authMiddleware, requireAuth, (req: Request, res
       throw new AppError(400, 'INVALID_STATUS', '该文件不在待删除区');
     }
 
-    db.prepare(
-      "UPDATE media_items SET status = 'active', trashed_reason = NULL WHERE id = ?"
-    ).run(mediaId);
+    // Restore and protection in one transaction (trash-zone 需求 1 AC 1): the status
+    // check is repeated in the UPDATE so a concurrent restore or delete cannot slip in.
+    const restored = db.transaction(() => {
+      const info = db.prepare(
+        "UPDATE media_items SET status = 'active', trashed_reason = NULL WHERE id = ? AND status = 'trashed'"
+      ).run(mediaId);
+      if (info.changes === 0) return false;
+      addUserKeep(db, { mediaId: row.id, tripId: row.trip_id, userId: req.user!.userId, source: 'restore', prevReason: row.trashed_reason });
+      return true;
+    })();
+    if (!restored) {
+      throw new AppError(400, 'INVALID_STATUS', '该文件不在待删除区');
+    }
 
     const updated = db.prepare(
       'SELECT * FROM media_items WHERE id = ?'
     ).get(mediaId) as MediaItemRow;
 
-    return res.json(rowToMediaItem(updated));
+    return res.json({ ...rowToMediaItem(updated), userKept: true });
+  } catch (err) {
+    next(err);
+  }
+});
+
+// DELETE /api/media/:id/keep — Cancel restore protection ("取消重视"); the photo stays in the
+// album. Same access rule as restore: the media's uploader, the trip owner or an admin.
+router.delete('/media/:id/keep', authMiddleware, requireAuth, (req: Request, res: Response, next: NextFunction) => {
+  try {
+    const db = getDb();
+    const mediaId = req.params.id;
+    const row = db.prepare('SELECT * FROM media_items WHERE id = ?').get(mediaId) as MediaItemRow | undefined;
+    if (!row) {
+      throw new AppError(404, 'NOT_FOUND', '媒体文件不存在');
+    }
+    if (req.user!.role !== 'admin') {
+      const trip = db.prepare('SELECT * FROM trips WHERE id = ?').get(row.trip_id) as TripRow | undefined;
+      if (row.user_id !== req.user!.userId && (!trip || trip.user_id !== req.user!.userId)) {
+        return res.status(403).json({ error: { code: 'FORBIDDEN', message: '无权操作此资源' } });
+      }
+    }
+    const wasKept = removeUserKeep(db, row.id);
+    if (wasKept) console.log(`[userKeeps] tripId=${row.trip_id} mediaId=${mediaId} protection cancelled userId=${req.user!.userId}`);
+    return res.json({ id: row.id, userKept: false, wasKept });
   } catch (err) {
     next(err);
   }

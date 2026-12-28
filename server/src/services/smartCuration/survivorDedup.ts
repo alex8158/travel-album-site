@@ -22,6 +22,7 @@ import { PROCESS_THRESHOLDS } from '../dedupThresholds';
 import { getDb } from '../../database';
 import { clearHighlightTierForPhotos } from '../highlightService';
 import { buildSceneGuard } from './sceneGuard';
+import { NOT_USER_KEPT_SQL, loadUserKeptIds, logUserKeptOverride } from '../userKeeps';
 
 // --- Interfaces ---
 
@@ -277,10 +278,14 @@ export async function runSurvivorDedup(
     //    representatives are never trashed here (their scene would lose its last photo).
     const sceneGuard = buildSceneGuard(options.sceneKeptIds);
     const resolved = clusterAndResolve(eligiblePairs, survivors);
-    const trashedIds = resolved.filter((id) => !sceneGuard.isProtected(id));
-    if (trashedIds.length < resolved.length) {
+    // Photos the user restored are never trashed (trash-zone 需求 1).
+    const userKept = loadUserKeptIds(db, tripId);
+    logUserKeptOverride('survivor_dedup', tripId, userKept.size, resolved.filter((id) => userKept.has(id)));
+    const trashedIds = resolved.filter((id) => !userKept.has(id) && !sceneGuard.isProtected(id));
+    const sceneGuardKept = resolved.filter((id) => !userKept.has(id) && sceneGuard.isProtected(id)).length;
+    if (sceneGuardKept > 0) {
       console.log(
-        `[survivorDedup] trip=${tripId} sceneGuard kept ${resolved.length - trashedIds.length} scene representative(s)`
+        `[survivorDedup] trip=${tripId} sceneGuard kept ${sceneGuardKept} scene representative(s)`
       );
     }
 
@@ -296,7 +301,7 @@ export async function runSurvivorDedup(
             WHEN trashed_reason IS NULL THEN 'global_similarity_after_vlm'
             ELSE trashed_reason || ',global_similarity_after_vlm'
           END
-      WHERE id = ? AND status = 'active'
+      WHERE id = ? AND status = 'active' AND ${NOT_USER_KEPT_SQL}
     `);
 
     let actualTrashed = 0;

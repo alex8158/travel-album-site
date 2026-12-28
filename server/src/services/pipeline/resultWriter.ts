@@ -2,6 +2,7 @@ import { v4 as uuidv4 } from 'uuid';
 import { getDb } from '../../database';
 import type { PerImageFinalDecision } from './types';
 import { readCategoryState, resolveWrittenCategory, setCategorySource } from '../categorySource';
+import { IS_USER_KEPT_SQL } from '../userKeeps';
 
 export interface WriteResult {
   updatedCount: number;
@@ -42,8 +43,8 @@ export function writeDecisions(
     SET blur_status = ?,
         sharpness_score = ?,
         category = ?,
-        status = ?,
-        trashed_reason = ?,
+        status = CASE WHEN ${IS_USER_KEPT_SQL} THEN 'active' ELSE ? END,
+        trashed_reason = CASE WHEN ${IS_USER_KEPT_SQL} THEN NULL ELSE ? END,
         processing_error = ?
     WHERE id = ? AND trip_id = ?
   `);

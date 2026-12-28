@@ -557,6 +557,14 @@ Found 2026-12-11 on the isolated test4 copy: a 15-photo scene batch timed out; i
 * Not a regression: the classifier code is unchanged since `7bf0cef`. Evidence `round45-classify/`.
 * Round 46 (local `5612c65`, not deployed): the AI review reply now carries the category; `unclassified` replaces the fake `other`; manual categories are marked (`category_source:manual` tag; older edits recognised by a category / `category:` tag mismatch). Isolated test3/4/5: 140 of 140 reviewed photos classified by Qwen, 14 locally trashed ones unclassified; tier selection and animal slideshows produced for test4 and test5. Evidence `round46-classify/`.
 
+## 12s. Client tests fail under Node 25 with "localStorage.getItem is not a function" (environment, found 2026-12-27)
+* Node 25 ships its own `localStorage` global, which hides jsdom's, so every client test that touches `localStorage` fails (9 in `LoginPage.test.tsx` and `SettingsPage.visibility.test.tsx`). The same tests pass on the baseline commit with the flag below and in CI (Node 24).
+* Run the client tests locally with `NODE_OPTIONS=--no-experimental-webstorage npm test` (or `npx vitest run`). Not a code problem; do not change the tests for it.
+
+## 12t. New automatic trash paths must respect user restore protection (trash-zone 需求 1, round 56)
+* A photo the user restored has a `media_user_keeps` row. Every automatic `SET status = 'trashed'` must carry `${NOT_USER_KEPT_SQL}` (`services/userKeeps.ts`), and the step should turn its own trash decision about a protected photo into keep (`loadUserKeptIds`, `overrideUserKeptTrash`).
+* `userKeeps.test.ts` ("guard inventory") scans `server/src` and fails when a new automatic trash statement lacks the guard; user actions (`routes/trash.ts` manual delete, `routes/uploads.ts` cancelled upload) are the only allowed exceptions.
+
 ## 13. What Agents Should Update Here
 
 Agents should update this file when they discover:

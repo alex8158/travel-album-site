@@ -12,6 +12,7 @@
 import crypto from 'crypto';
 import fs from 'fs';
 import { getDb } from '../database';
+import { NOT_USER_KEPT_SQL, isUserKept } from './userKeeps';
 import { getStorageProvider } from '../storage/factory';
 import { TempPathCache } from '../helpers/tempPathCache';
 import {
@@ -517,10 +518,14 @@ export async function runLayer3(
     }
     dedupGroups.push({ indices: groupIndices, keepIndex });
 
-    // Mark non-best as removed
+    // Mark non-best as removed; a photo the user restored stays (trash-zone 需求 1)
     for (let k = 0; k < groupIndices.length; k++) {
       const idx = groupIndices[k];
       if (idx === keepIndex) continue;
+      if (rows[idx].status !== 'trashed' && isUserKept(db, rows[idx].id)) {
+        console.log(`[userKeeps] stage=hybrid_dedup mediaId=${rows[idx].id} kept (restored by the user)`);
+        continue;
+      }
       removedSet.add(idx);
 
       const row = rows[idx];
@@ -535,7 +540,7 @@ export async function runLayer3(
       } else {
         // Active → trash with reason 'duplicate'
         db.prepare(
-          "UPDATE media_items SET status = 'trashed', trashed_reason = 'duplicate' WHERE id = ?"
+          `UPDATE media_items SET status = 'trashed', trashed_reason = 'duplicate' WHERE id = ? AND ${NOT_USER_KEPT_SQL}`
         ).run(row.id);
       }
     }

@@ -1,6 +1,7 @@
 import sharp from 'sharp';
 import fs from 'fs';
 import { getDb } from '../database';
+import { NOT_USER_KEPT_SQL } from './userKeeps';
 import type { MediaItem, QualityScore } from '../types';
 import { MediaItemRow, rowToMediaItem as baseRowToMediaItem } from '../helpers/mediaItemRow';
 import { computeBlurScore } from './blurDetector';
@@ -339,7 +340,8 @@ export async function selectBest(groupId: string): Promise<MediaItem> {
 
   // Trash all non-best images in the group
   db.prepare(
-    "UPDATE media_items SET status = 'trashed', trashed_reason = 'duplicate' WHERE duplicate_group_id = ? AND id != ?"
+    // a photo the user restored is not trashed (trash-zone 需求 1)
+    `UPDATE media_items SET status = 'trashed', trashed_reason = 'duplicate' WHERE duplicate_group_id = ? AND id != ? AND ${NOT_USER_KEPT_SQL}`
   ).run(groupId, bestItem.id);
 
   return bestItem;

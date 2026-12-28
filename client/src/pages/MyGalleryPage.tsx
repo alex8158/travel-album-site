@@ -113,6 +113,8 @@ export default function MyGalleryPage() {
 
   // Trash zone state
   const [trashedItems, setTrashedItems] = useState<TrashedItem[]>([]);
+  // Restore protection ("我比较重视", trash-zone 需求 1): result line for restore / cancel
+  const [keepNotice, setKeepNotice] = useState<{ kind: 'ok' | 'error'; text: string } | null>(null);
 
   // Multi-select mode state
   const [multiSelectMode, setMultiSelectMode] = useState(false);
@@ -506,13 +508,29 @@ export default function MyGalleryPage() {
   // --- Trash zone handlers ---
   async function handleRestore(mediaId: string) {
     try {
-      await authFetch(`/api/media/${mediaId}/restore`, { method: 'PUT' });
+      const res = await authFetch(`/api/media/${mediaId}/restore`, { method: 'PUT' });
+      if (!res.ok) throw new Error('restore failed');
+      setKeepNotice({ kind: 'ok', text: '已恢复，并标记为「我比较重视」：以后自动处理不会再移走这张照片。' });
       await fetchGallery();
       await fetchTrash();
     } catch {
-      // user can retry
+      setKeepNotice({ kind: 'error', text: '恢复失败，请重试。' });
     }
   }
+
+  async function handleCancelKeep(mediaId: string) {
+    if (!window.confirm('取消「我比较重视」后，以后重新处理相册时，这张照片可能再次被自动移到待删除区。确定取消吗？')) return;
+    try {
+      const res = await authFetch(`/api/media/${mediaId}/keep`, { method: 'DELETE' });
+      if (!res.ok) throw new Error('cancel keep failed');
+      setKeepNotice({ kind: 'ok', text: '已取消「我比较重视」，照片仍在相册中。' });
+      await fetchGallery();
+    } catch {
+      setKeepNotice({ kind: 'error', text: '取消失败，请重试。' });
+    }
+  }
+
+  const isUserKept = (mediaId: string) => !!data?.images.find((i) => i.item.id === mediaId)?.userKept;
 
   async function handleClearTrash() {
     if (!id) return;
@@ -546,7 +564,9 @@ export default function MyGalleryPage() {
 
   async function handleBatchDelete() {
     if (selectedIds.size === 0) return;
-    if (!window.confirm(`确定要删除选中的 ${selectedIds.size} 个素材吗？`)) return;
+    const keptCount = [...selectedIds].filter(isUserKept).length;
+    const keptNote = keptCount > 0 ? `\n其中 ${keptCount} 张曾被你恢复过（我比较重视），删除后将不再受保护。` : '';
+    if (!window.confirm(`确定要删除选中的 ${selectedIds.size} 个素材吗？${keptNote}`)) return;
     setBatchDeleting(true);
     try {
       const res = await authFetch(`/api/trips/${id}/media/trash`, {
@@ -567,7 +587,10 @@ export default function MyGalleryPage() {
 
   // --- Single delete handler ---
   async function handleSingleDelete(mediaId: string) {
-    if (!window.confirm('确定要删除这张图片吗？')) return;
+    const question = isUserKept(mediaId)
+      ? '这张照片曾被你恢复过（我比较重视），删除后将不再受保护。确定要删除吗？'
+      : '确定要删除这张图片吗？';
+    if (!window.confirm(question)) return;
     try {
       const res = await authFetch(`/api/trips/${id}/media/trash`, {
         method: 'PUT',
@@ -1395,6 +1418,30 @@ export default function MyGalleryPage() {
                     🔗 {similarGroupByPhotoId.get(img.item.id)!.memberPhotoIds.length}
                   </button>
                 )}
+                {img.userKept && !multiSelectMode && (
+                  <button
+                    onClick={(e) => { e.stopPropagation(); handleCancelKeep(img.item.id); }}
+                    data-testid={`user-kept-${img.item.id}`}
+                    aria-label={`我比较重视：${img.item.originalFilename}，点击取消`}
+                    title="你恢复过这张照片，自动处理不会再移走它。点击可取消。"
+                    style={{
+                      position: 'absolute',
+                      top: '36px',
+                      left: '4px',
+                      background: 'rgba(255,248,225,0.92)',
+                      color: '#8a6d00',
+                      border: '1px solid #e6c200',
+                      borderRadius: '10px',
+                      padding: '2px 8px',
+                      minHeight: '24px',
+                      fontSize: '0.75rem',
+                      cursor: 'pointer',
+                      zIndex: 2,
+                    }}
+                  >
+                    ★ 重视
+                  </button>
+                )}
                 {multiSelectMode && (
                   <div
                     data-testid={`select-checkbox-${img.item.id}`}
@@ -1939,6 +1986,27 @@ export default function MyGalleryPage() {
         )}
       </section>
 
+      {keepNotice && (
+        <div
+          role={keepNotice.kind === 'error' ? 'alert' : 'status'}
+          data-testid="keep-notice"
+          style={{
+            marginTop: '16px',
+            padding: '8px 12px',
+            borderRadius: '6px',
+            fontSize: '0.85rem',
+            display: 'flex',
+            alignItems: 'center',
+            gap: '8px',
+            background: keepNotice.kind === 'error' ? '#fdecea' : '#fff8e1',
+            color: keepNotice.kind === 'error' ? '#b71c1c' : '#6d5300',
+          }}
+        >
+          <span style={{ flex: 1 }}>{keepNotice.text}</span>
+          <button onClick={() => setKeepNotice(null)} aria-label="关闭提示" style={{ background: 'none', border: 'none', cursor: 'pointer' }}>×</button>
+        </div>
+      )}
+
       {/* Trash Zone */}
       {trashedItems.length > 0 && (
         <section aria-label="待删除区" data-testid="trash-zone" style={{ marginTop: '24px' }}>
@@ -2002,7 +2070,7 @@ export default function MyGalleryPage() {
                       width: '100%',
                     }}
                   >
-                    恢复
+                    恢复（并标记为重视）
                   </button>
                 </div>
               </div>

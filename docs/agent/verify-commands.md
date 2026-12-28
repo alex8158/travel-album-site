@@ -48,6 +48,8 @@ Use this command to run client tests:
 
     cd client && npm test
 
+On Node 25 (local macOS) add `NODE_OPTIONS=--no-experimental-webstorage`, otherwise the tests that use `localStorage` fail for an environment reason (known-issues 12s). CI runs Node 24 and needs no flag.
+
 ## Health Check
 
 If the backend is running directly on port 3001, use:

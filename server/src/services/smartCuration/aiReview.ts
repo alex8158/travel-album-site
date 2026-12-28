@@ -29,6 +29,7 @@
  */
 
 import { getDb } from '../../database';
+import { NOT_USER_KEPT_SQL, loadUserKeptIds, logUserKeptOverride } from '../userKeeps';
 import { getStorageProvider } from '../../storage/factory';
 import { resizeForAnalysis } from '../bedrockClient';
 import { writeDebugReport, type DebugReportGroupInput } from './debugReportWriter';
@@ -185,7 +186,7 @@ function applyDecisions(decisions: CurationDecision[]): void {
     `UPDATE media_items
         SET status = 'trashed',
             trashed_reason = ?
-      WHERE id = ?`
+      WHERE id = ? AND ${NOT_USER_KEPT_SQL}`
   );
 
   const apply = db.transaction(() => {
@@ -516,6 +517,10 @@ export async function runAIReview(
   onProgress('aiReview', 'start');
 
   const { candidates, suspectIds } = loadActiveCandidates(tripId);
+  // Photos the user restored are reviewed and classified as usual, but a trash verdict
+  // about them is ignored (trash-zone 需求 1, ruling D6).
+  const userKept = loadUserKeptIds(getDb(), tripId);
+  const userKeptOverridden: string[] = [];
 
   if (candidates.length === 0) {
     if (vlmTracker) recordVLMSkippedStage(vlmTracker, 'aiReview');
@@ -661,10 +666,12 @@ export async function runAIReview(
         if (d.category) vlmCategories.push({ mediaId: candidate.mediaId, category: d.category });
         else categoryMissingMediaIds.push(candidate.mediaId);
       }
+      const overridden = d.decision === 'trash' && userKept.has(candidate.mediaId);
+      if (overridden) userKeptOverridden.push(candidate.mediaId);
       decisions.push({
         mediaId: candidate.mediaId,
-        decision: d.decision,
-        reason: d.reason,
+        decision: overridden ? 'keep' : d.decision,
+        reason: overridden ? null : d.reason,
         // The review pass does not work on similarity groups; populate the
         // group fields with sentinel values that match the existing
         // CurationDecision contract.
@@ -683,6 +690,7 @@ export async function runAIReview(
     );
   }
 
+  logUserKeptOverride('ai_review', tripId, userKept.size, userKeptOverridden);
   // Persist the trash decisions atomically — same pattern as Phase 1.
   applyDecisions(decisions);
 

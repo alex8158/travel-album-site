@@ -262,6 +262,11 @@
 - API：`PUT` / `DELETE /api/my/trips/:id/tier-photos/:photoId`、`POST /api/my/trips/:id/tier-slideshow/regenerate`（含 404 / 400 / 403 / 500 错误码约定）
 - 保持子集不变式（trash 或取消精选时级联清除精华标记）
 
+### II-4 待删除区改进（trash-zone，需求 1 已实施，2–4 待实施）
+
+- 需求 1 人工恢复保护：用户从待删除区恢复的照片写入 `media_user_keeps`。之后所有自动环节都不会再把它移走；用户可以取消保护，也可以手动删除（2026-12，第 56 轮，本地分支 `feat/user-keeps`，未部署）。
+- 需求 2 去重对应关系、需求 3 筛选和批量恢复、需求 4 大图对比：设计见 `round55-trash/design.md`，按顺序实施。
+
 ## 三、流水线架构与稳定性
 
 ### III-1 流水线 v4 重构（pipeline-v4-refactor，10 条需求）

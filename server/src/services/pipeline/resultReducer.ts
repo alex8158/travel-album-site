@@ -26,6 +26,8 @@ export function reduce(
   contexts: ImageProcessContext[],
   dedupAssessment: DedupAssessment | null,
   globalSimilarityAssessment: GlobalSimilarityAssessment | null,
+  /** Photos the user restored (trash-zone 需求 1): their trash reasons are dropped, nothing else changes. */
+  userKeptIds?: ReadonlySet<string>,
 ): PerImageFinalDecision[] {
   const removedSet = new Set(dedupAssessment?.removed ?? []);
   const globalTrashedSet = new Set(globalSimilarityAssessment?.trashed ?? []);
@@ -55,6 +57,8 @@ export function reduce(
       trashedReasons.push('global_similarity');
     }
 
+    // User restore protection: a protected photo is measured as usual but never trashed.
+    if (userKeptIds?.has(ctx.mediaId)) trashedReasons.length = 0;
     const finalStatus = trashedReasons.length > 0 ? 'trashed' : 'active';
 
     // Classification: use assessment or fallback

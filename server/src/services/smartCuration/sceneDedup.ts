@@ -39,6 +39,7 @@
  */
 
 import { getDb } from '../../database';
+import { NOT_USER_KEPT_SQL, loadUserKeptIds, logUserKeptOverride } from '../userKeeps';
 import { getStorageProvider } from '../../storage/factory';
 import { resizeForAnalysis } from '../bedrockClient';
 import { computeHash, computePHash, hammingDistance } from '../dedupEngine';
@@ -296,7 +297,7 @@ function applyDecisions(decisions: CurationDecision[]): void {
     `UPDATE media_items
         SET status = 'trashed',
             trashed_reason = ?
-      WHERE id = ?`
+      WHERE id = ? AND ${NOT_USER_KEPT_SQL}`
   );
 
   const apply = db.transaction(() => {
@@ -925,6 +926,31 @@ export function acceptSeamDecisions(
  * sequential keeps total wall time reasonable while staying inside per-
  * minute token budgets.
  */
+/**
+ * User restore protection (trash-zone 需求 1): a trash verdict about a protected photo
+ * becomes keep before anything else reads the part, so the photo stays a possible
+ * "sameAs" target for its scene and the seam review sees it as kept. Returns the ids
+ * that were changed.
+ */
+export function overrideUserKeptParts(
+  parts: ScenePartOutcome[],
+  mediaIdAt: (index: number) => string,
+  userKept: ReadonlySet<string>,
+): string[] {
+  const changed: string[] = [];
+  if (userKept.size === 0) return changed;
+  for (const part of parts) {
+    if (part.status !== 'judged' || !part.decisions) continue;
+    part.decisions = part.decisions.map((d, k) => {
+      const mediaId = mediaIdAt(part.indices[k]);
+      if (d.decision !== 'trash' || !userKept.has(mediaId)) return d;
+      changed.push(mediaId);
+      return { ...d, decision: 'keep' as const, reason: null, sameAs: null };
+    });
+  }
+  return changed;
+}
+
 export async function runSceneDedup(
   tripId: string,
   options?: SceneDedupOptions
@@ -936,6 +962,8 @@ export async function runSceneDedup(
   onProgress('sceneDedup', 'start');
 
   const candidates = loadActiveCandidates(tripId);
+  const userKept = loadUserKeptIds(getDb(), tripId);
+  const userKeptOverridden: string[] = [];
 
   if (candidates.length === 0) {
     if (vlmTracker) recordVLMSkippedStage(vlmTracker, 'sceneDedup');
@@ -1058,6 +1086,7 @@ export async function runSceneDedup(
       const sub = indices.map((i) => batch[i]);
       return evaluateBatch(sub, sharedTempCache ?? undefined);
     });
+    userKeptOverridden.push(...overrideUserKeptParts(outcome.parts, (i) => batch[i].mediaId, userKept));
     requestsSent += outcome.requests;
     splitRetries += outcome.retries;
     // failed requests = all requests that did not produce a judged part (the timed-out
@@ -1170,6 +1199,7 @@ export async function runSceneDedup(
       console.log(`[sceneDedup] seam ${w + 1}/${windows.length} n=${win.length} files=${win.map(label).join(',')}`);
       const outcome = await judgeBatchWithFallback(win.length, async (indices) =>
         evaluateBatch(indices.map((i) => survivors[win[i]]), sharedTempCache ?? undefined));
+      userKeptOverridden.push(...overrideUserKeptParts(outcome.parts, (i) => survivors[win[i]].mediaId, userKept));
       stats.requests += outcome.requests;
       stats.failedRequests += outcome.requests - outcome.parts.filter((p) => p.status === 'judged').length;
       seamModes[w] = outcome.mode;
@@ -1274,6 +1304,7 @@ export async function runSceneDedup(
   const totalProcessed = decisions.length;
   const totalKept = decisions.filter((d) => d.decision === 'keep').length;
   const totalTrashed = totalProcessed - totalKept;
+  logUserKeptOverride('scene_dedup', tripId, userKept.size, userKeptOverridden);
 
   // Summary statistics log
   const elapsedMs = Date.now() - dedupStartTime;

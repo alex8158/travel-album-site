@@ -53,6 +53,7 @@ import {
 } from './types';
 import type { MediaItemRow } from '../../helpers/mediaItemRow';
 import { NEW_COMPILED_VERSION_SQL } from '../../helpers/compiledThumbnail';
+import { NOT_USER_KEPT_SQL, loadUserKeptIds, logUserKeptOverride } from '../userKeeps';
 
 // ---------------------------------------------------------------------------
 // DB row type for collectInputs query
@@ -382,17 +383,16 @@ export function applyOverexposureTrash(
        WHEN trashed_reason IS NULL THEN 'overexposure'
        ELSE trashed_reason || ',overexposure'
      END
-     WHERE id = ?`
+     WHERE id = ? AND ${NOT_USER_KEPT_SQL}`
   );
 
   let trashedCount = 0;
   for (const ctx of contexts) {
     if (!ctx.overexposure) continue;
     if (ctx.overexposure.overexposureStatus === 'overexposed') {
-      // Only trash if not already trashed by blur
+      // Only trash if not already trashed by blur; a user-protected photo is not trashed
       if (ctx.blur?.blurStatus !== 'blurry') {
-        trashStmt.run(ctx.mediaId);
-        trashedCount++;
+        if (trashStmt.run(ctx.mediaId).changes > 0) trashedCount++;
       }
     }
   }
@@ -411,7 +411,7 @@ export function applyBlurTrash(
     `UPDATE media_items 
      SET status = 'trashed', trashed_reason = 'blur', 
          blur_status = 'blurry', sharpness_score = ?
-     WHERE id = ?`
+     WHERE id = ? AND ${NOT_USER_KEPT_SQL}`
   );
   const updateStmt = db.prepare(
     `UPDATE media_items SET blur_status = ?, sharpness_score = ? WHERE id = ?`
@@ -439,8 +439,9 @@ export function applyBlurTrash(
     }
 
     if (ctx.blur.blurStatus === 'blurry') {
-      trashStmt.run(ctx.blur.sharpnessScore, ctx.mediaId);
-      trashedCount++;
+      if (trashStmt.run(ctx.blur.sharpnessScore, ctx.mediaId).changes > 0) trashedCount++;
+      // user-protected: keep the photo, still record the measurement
+      else updateStmt.run(ctx.blur.blurStatus, ctx.blur.sharpnessScore, ctx.mediaId);
     } else {
       // 'suspect' or 'clear' — just update blur_status and sharpness_score
       updateStmt.run(ctx.blur.blurStatus, ctx.blur.sharpnessScore, ctx.mediaId);
@@ -532,6 +533,7 @@ export async function runTripProcessingPipeline(
   let dedupAssessment: DedupAssessment | null = null;
   const vlmCallStats = createVLMCallStatsTracker();
   let reopened = new Map<string, string>();
+  let userKeptIds = new Set<string>();
 
   try {
     const pipelineStart = Date.now();
@@ -559,12 +561,20 @@ export async function runTripProcessingPipeline(
       console.error(`[pipeline] reopen auto-trashed FAILED: ${msg}`);
     }
     try {
+      userKeptIds = loadUserKeptIds(db, tripId);
+      if (userKeptIds.size > 0) console.log(`[pipeline] userKept: ${userKeptIds.size} photo(s) restored by the user are protected from automatic trash`);
+    } catch (err) {
+      const msg = err instanceof Error ? err.message : String(err);
+      stageErrors.push({ stage: 'userKeeps', error: msg });
+      console.error(`[pipeline] loading user protection FAILED: ${msg} (database guards still apply)`);
+    }
+    try {
       contexts = await collectInputs(tripId, tempCache);
       // A reopened photo whose file cannot be read goes back to the trash with
       // its previous reason instead of becoming a broken active photo.
       const unreadable = contexts.filter((c) => !c.downloadOk && reopened.has(c.mediaId));
       if (unreadable.length > 0) {
-        const back = db.prepare(`UPDATE media_items SET status = 'trashed', trashed_reason = ? WHERE id = ?`);
+        const back = db.prepare(`UPDATE media_items SET status = 'trashed', trashed_reason = ? WHERE id = ? AND ${NOT_USER_KEPT_SQL}`);
         for (const c of unreadable) back.run(reopened.get(c.mediaId)!, c.mediaId);
         contexts = contexts.filter((c) => !(unreadable.includes(c)));
         contexts.forEach((c, i) => { c.index = i; });
@@ -721,7 +731,12 @@ export async function runTripProcessingPipeline(
     onProgress('reduce', 'start');
     t0 = Date.now();
     try {
-      decisions = reduce(contexts, dedupAssessment, globalSimilarityAssessment);
+      decisions = reduce(contexts, dedupAssessment, globalSimilarityAssessment, userKeptIds);
+      const dedupRemoved = new Set(dedupAssessment?.removed ?? []);
+      const globalTrashed = new Set(globalSimilarityAssessment?.trashed ?? []);
+      logUserKeptOverride('reduce', tripId, userKeptIds.size, contexts
+        .filter((c) => userKeptIds.has(c.mediaId) && (c.blur?.blurStatus === 'blurry' || c.overexposure?.overexposureStatus === 'overexposed' || dedupRemoved.has(c.mediaId) || globalTrashed.has(c.mediaId)))
+        .map((c) => c.mediaId));
       // Sanity check: decisions should have unique mediaIds
       const uniqueIds = new Set(decisions.map(d => d.mediaId));
       if (uniqueIds.size !== decisions.length) {

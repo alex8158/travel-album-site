@@ -55,6 +55,8 @@ export interface GalleryImage {
   };
   thumbnailUrl: string;
   originalUrl: string;
+  /** Owner gallery only: the user restored this photo, so automatic processing will not trash it again. */
+  userKept?: boolean;
 }
 
 export interface GalleryVideo {

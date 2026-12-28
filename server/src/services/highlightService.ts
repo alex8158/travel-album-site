@@ -1028,6 +1028,7 @@ export function clearHighlightTierForPhotos(photoIds: string[]): void {
 
 import { getStorageProvider } from '../storage/factory';
 import { runTierSelection } from './highlightTierSelector';
+import { NOT_USER_KEPT_SQL, loadUserKeptIds, logUserKeptOverride } from './userKeeps';
 
 /**
  * 显式的 service 层错误，包含 `code` 字段供 API 层映射 HTTP 状态码：
@@ -1349,6 +1350,9 @@ export async function runHighlightEvaluation(
     let similarGroupTrashedCount = 0;
     const similarGroupTrashedIds: string[] = [];
     const sceneGuard = buildSceneGuard(options.sceneKeptIds);
+    // Photos the user restored are never trashed here (trash-zone 需求 1); they can
+    // still be the best photo other members are trashed against.
+    const userKept = loadUserKeptIds(db, tripId);
     if (allSimilarGroups.length > 0) {
       const trashStmt = db.prepare(
         `UPDATE media_items
@@ -1357,12 +1361,17 @@ export async function runHighlightEvaluation(
                WHEN trashed_reason IS NULL THEN 'duplicate'
                ELSE trashed_reason || ',duplicate'
              END
-         WHERE id = ? AND status = 'active'`
+         WHERE id = ? AND status = 'active' AND ${NOT_USER_KEPT_SQL}`
       );
       let sceneGuardSkipped = 0;
+      const userKeptSkipped: string[] = [];
       for (const sg of allSimilarGroups) {
         for (const memberId of sg.memberIds) {
           if (memberId !== sg.bestId) {
+            if (userKept.has(memberId)) {
+              userKeptSkipped.push(memberId);
+              continue;
+            }
             if (sceneGuard.isProtected(memberId)) {
               // sceneDedup kept this photo as its scene's representative (its
               // same-scene twins are already trashed) — trashing it would leave
@@ -1378,6 +1387,7 @@ export async function runHighlightEvaluation(
           }
         }
       }
+      logUserKeptOverride('highlight_similar_group', tripId, userKept.size, userKeptSkipped);
       if (sceneGuardSkipped > 0) {
         console.log(
           `[highlightService] trip=${tripId} sceneGuard kept ${sceneGuardSkipped} similar-group photo(s) ` +
@@ -1433,9 +1443,10 @@ export async function runHighlightEvaluation(
                WHEN trashed_reason IS NULL THEN 'overexposure'
                ELSE trashed_reason || ',overexposure'
              END
-         WHERE id = ? AND status = 'active'`
+         WHERE id = ? AND status = 'active' AND ${NOT_USER_KEPT_SQL}`
       );
       const overexposedTrashedIds: string[] = [];
+      const userKeptFlagged: string[] = [];
       const guarded = allOverexposedIds.filter((id) => sceneGuard.isProtected(id));
       if (guarded.length > 0) {
         // The AI review already judged exposure; a scene representative stays so
@@ -1451,12 +1462,17 @@ export async function runHighlightEvaluation(
         );
       }
       for (const photoId of allOverexposedIds.filter((id) => !sceneGuard.isProtected(id) && !isLastOfGroup(id))) {
+        if (userKept.has(photoId)) {
+          userKeptFlagged.push(photoId);
+          continue;
+        }
         const info = trashOverexposedStmt.run(photoId);
         if (info.changes > 0) {
           overexposedTrashedCount++;
           overexposedTrashedIds.push(photoId);
         }
       }
+      logUserKeptOverride('highlight_overexposure', tripId, userKept.size, userKeptFlagged);
       // Cascade: clear is_highlight_tier for trashed photos (subset invariant)
       if (overexposedTrashedIds.length > 0) {
         clearHighlightTierForPhotos(overexposedTrashedIds);

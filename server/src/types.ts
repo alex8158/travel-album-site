@@ -83,6 +83,8 @@ export interface GalleryImage {
   duplicateGroup?: DuplicateGroup;
   thumbnailUrl: string;
   originalUrl: string;
+  /** Owner gallery only: restored by the user, protected from automatic trash (trash-zone 需求 1). */
+  userKept?: boolean;
 }
 
 export interface QualityScore {

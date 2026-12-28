@@ -47,6 +47,7 @@
  */
 
 import { getDb } from '../../database';
+import { NOT_USER_KEPT_SQL, loadUserKeptIds, logUserKeptOverride, overrideUserKeptTrash } from '../userKeeps';
 import { getStorageProvider } from '../../storage/factory';
 import { resizeForAnalysis } from '../bedrockClient';
 import { writeDebugReport, type DebugReportGroupInput } from './debugReportWriter';
@@ -158,7 +159,7 @@ function applyDecisions(decisions: CurationDecision[]): void {
     `UPDATE media_items
         SET status = 'trashed',
             trashed_reason = ?
-      WHERE id = ?`
+      WHERE id = ? AND ${NOT_USER_KEPT_SQL}`
   );
 
   const apply = db.transaction(() => {
@@ -576,6 +577,9 @@ export async function runAIFinalDedup(
     );
   }
 
+  // Photos the user restored are never trashed (trash-zone 需求 1).
+  const userKept = loadUserKeptIds(getDb(), tripId);
+  logUserKeptOverride('ai_final_dedup', tripId, userKept.size, overrideUserKeptTrash(decisions, userKept));
   applyDecisions(decisions);
 
   // Debug report — distinguishable filename prefix.

@@ -1,5 +1,6 @@
 import sharp from 'sharp';
 import { getDb } from '../database';
+import { NOT_USER_KEPT_SQL } from './userKeeps';
 import { getStorageProvider } from '../storage/factory';
 import { deleteMediaItemFromDb } from '../helpers/deleteMediaItem';
 import { computeMLQuality, isMLServiceAvailable } from './mlQualityService';
@@ -289,9 +290,15 @@ export async function detectBlurry(
 
       if (blurStatus === 'blurry') {
         // Only trash clearly blurry images
-        db.prepare(
-          "UPDATE media_items SET status = 'trashed', trashed_reason = 'blur', sharpness_score = ?, blur_status = ? WHERE id = ?"
-        ).run(sharpnessScore, blurStatus, row.id);
+        const trashed = db.prepare(
+          `UPDATE media_items SET status = 'trashed', trashed_reason = 'blur', sharpness_score = ?, blur_status = ? WHERE id = ? AND ${NOT_USER_KEPT_SQL}`
+        ).run(sharpnessScore, blurStatus, row.id).changes > 0;
+        if (!trashed) {
+          // restored by the user (trash-zone 需求 1): keep it, record the measurement
+          updateStmt.run(sharpnessScore, blurStatus, row.id);
+          results.push({ mediaId: row.id, sharpnessScore, blurStatus });
+          continue;
+        }
 
         deleteLogs.push({
           mediaId: row.id,
@@ -347,9 +354,11 @@ export async function detectBlurry(
 export function applyBlurResult(mediaId: string, blurStatus: 'clear' | 'blurry'): void {
   const db = getDb();
   if (blurStatus === 'blurry') {
-    db.prepare(
-      "UPDATE media_items SET status = 'trashed', trashed_reason = 'blur', blur_status = 'blurry' WHERE id = ?"
-    ).run(mediaId);
+    const trashed = db.prepare(
+      `UPDATE media_items SET status = 'trashed', trashed_reason = 'blur', blur_status = 'blurry' WHERE id = ? AND ${NOT_USER_KEPT_SQL}`
+    ).run(mediaId).changes > 0;
+    // restored by the user (trash-zone 需求 1): keep it, record the measurement
+    if (!trashed) db.prepare("UPDATE media_items SET blur_status = 'blurry' WHERE id = ?").run(mediaId);
   } else {
     db.prepare(
       "UPDATE media_items SET blur_status = 'clear' WHERE id = ?"

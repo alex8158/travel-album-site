@@ -32,6 +32,7 @@
  */
 
 import { getDb } from '../../database';
+import { NOT_USER_KEPT_SQL, loadUserKeptIds, logUserKeptOverride, overrideUserKeptTrash } from '../userKeeps';
 import { groupBySimilarity } from './similarityGrouper';
 import {
   selectBestByQuality,
@@ -212,7 +213,7 @@ function applyDecisions(decisions: CurationDecision[]): void {
     `UPDATE media_items
         SET status = 'trashed',
             trashed_reason = ?
-      WHERE id = ?`
+      WHERE id = ? AND ${NOT_USER_KEPT_SQL}`
   );
 
   const apply = db.transaction(() => {
@@ -504,6 +505,9 @@ export async function runSmartCuration(
 
   // Phase 3: persist trash decisions atomically. Only status + trashed_reason
   // are mutated — file_path is preserved (Property 6: Soft Delete Invariant).
+  // Photos the user restored are never trashed (trash-zone 需求 1).
+  const userKept = loadUserKeptIds(getDb(), tripId);
+  logUserKeptOverride('smart_curation', tripId, userKept.size, overrideUserKeptTrash(decisions, userKept));
   applyDecisions(decisions);
 
   // Phase 4: write the debug report. Failures here must not fail the pipeline.

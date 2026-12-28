@@ -4,6 +4,7 @@ import fs from 'fs';
 import { getTempDir } from '../helpers/tempDir';
 import { getStorageProvider } from '../storage/factory';
 import { getDb } from '../database';
+import { NOT_USER_KEPT_SQL, loadUserKeptIds, logUserKeptOverride } from './userKeeps';
 import { resizeForAnalysis } from './bedrockClient';
 import { callVLM, isVLMAvailable, getActiveProvider, getActiveModel } from './smartCuration/vlmClient';
 import type { TrashReason } from './smartCuration/smartCurationEngine';
@@ -510,8 +511,11 @@ export async function runAiRefinement(
     `UPDATE media_items SET optimized_path = ? WHERE id = ?`
   );
   const trashStmt = db.prepare(
-    `UPDATE media_items SET status = 'trashed', trashed_reason = ? WHERE id = ?`
+    `UPDATE media_items SET status = 'trashed', trashed_reason = ? WHERE id = ? AND ${NOT_USER_KEPT_SQL}`
   );
+  // Photos the user restored are refined as usual; a trash verdict about them is ignored.
+  const userKept = loadUserKeptIds(db, tripId);
+  const userKeptOverridden: string[] = [];
 
   const CONCURRENCY = 3; // Process 3 images in parallel
 
@@ -557,8 +561,9 @@ export async function runAiRefinement(
         if (vlmTracker) recordVLMSuccess(vlmTracker, 'aiRefinement');
 
         // Trash verdict — soft-delete and skip optimisation.
-        if (verdict.decision === 'trash' && verdict.trashReason) {
-          trashStmt.run(verdict.trashReason, image.id);
+        if (verdict.decision === 'trash' && verdict.trashReason && userKept.has(image.id)) {
+          userKeptOverridden.push(image.id);
+        } else if (verdict.decision === 'trash' && verdict.trashReason && trashStmt.run(verdict.trashReason, image.id).changes > 0) {
           result.trashedCount++;
           result.results.push({
             mediaId: image.id,
@@ -644,5 +649,6 @@ export async function runAiRefinement(
     await Promise.all(promises);
   }
 
+  logUserKeptOverride('ai_refinement', tripId, userKept.size, userKeptOverridden);
   return result;
 }

@@ -136,6 +136,7 @@ describe('selectBest', () => {
     testDb = new Database(':memory:');
     testDb.pragma('foreign_keys = ON');
     testDb.exec(`
+      CREATE TABLE media_user_keeps (media_id TEXT PRIMARY KEY, trip_id TEXT NOT NULL, kept_by TEXT NOT NULL, source TEXT NOT NULL, prev_reason TEXT, created_at TEXT NOT NULL);
       CREATE TABLE trips (
         id TEXT PRIMARY KEY,
         title TEXT NOT NULL,
@@ -282,6 +283,26 @@ describe('selectBest', () => {
     expect(trashedRow.trashed_reason).toBe('duplicate');
   });
 
+  it('W7 user restore protection (trash-zone 需求 1): protected non-best images stay, the best is unchanged, others are trashed', async () => {
+    const dir = makeTmpDir();
+    const small = await createTestImage(dir, 'small.jpg', { r: 100, g: 100, b: 100 }, 64, 64);
+    const mid = await createTestImage(dir, 'mid.jpg', { r: 100, g: 100, b: 100 }, 128, 128);
+    const tiny = await createTestImage(dir, 'tiny.jpg', { r: 100, g: 100, b: 100 }, 32, 32);
+    const large = await createTestImage(dir, 'large.jpg', { r: 100, g: 100, b: 100 }, 256, 256);
+    insertGroup('group-1', 'trip-1', 'img-small', 4);
+    insertMediaItem('img-small', 'trip-1', small, 'group-1');
+    insertMediaItem('img-mid', 'trip-1', mid, 'group-1');
+    insertMediaItem('img-tiny', 'trip-1', tiny, 'group-1');
+    insertMediaItem('img-large', 'trip-1', large, 'group-1');
+    for (const id of ['img-small', 'img-mid']) {
+      testDb.prepare("INSERT INTO media_user_keeps (media_id, trip_id, kept_by, source, created_at) VALUES (?, 'trip-1', 'u', 'restore', 'x')").run(id);
+    }
+    const best = await selectBest('group-1');
+    expect(best.id).toBe('img-large');
+    const st = (id: string) => (testDb.prepare('SELECT status FROM media_items WHERE id = ?').get(id) as any).status;
+    expect(['img-small', 'img-mid', 'img-tiny', 'img-large'].map(st)).toEqual(['active', 'active', 'trashed', 'active']);
+  });
+
   it('should not trash the only image in a single-member group', async () => {
     const dir = makeTmpDir();
     const img = await createTestImage(dir, 'only.jpg', { r: 50, g: 50, b: 50 }, 100, 100);
@@ -304,6 +325,7 @@ describe('getTrashedDuplicateCount', () => {
     testDb = new Database(':memory:');
     testDb.pragma('foreign_keys = ON');
     testDb.exec(`
+      CREATE TABLE media_user_keeps (media_id TEXT PRIMARY KEY, trip_id TEXT NOT NULL, kept_by TEXT NOT NULL, source TEXT NOT NULL, prev_reason TEXT, created_at TEXT NOT NULL);
       CREATE TABLE trips (
         id TEXT PRIMARY KEY,
         title TEXT NOT NULL,
@@ -401,6 +423,7 @@ describe('processTrip', () => {
     testDb = new Database(':memory:');
     testDb.pragma('foreign_keys = ON');
     testDb.exec(`
+      CREATE TABLE media_user_keeps (media_id TEXT PRIMARY KEY, trip_id TEXT NOT NULL, kept_by TEXT NOT NULL, source TEXT NOT NULL, prev_reason TEXT, created_at TEXT NOT NULL);
       CREATE TABLE trips (
         id TEXT PRIMARY KEY,
         title TEXT NOT NULL,

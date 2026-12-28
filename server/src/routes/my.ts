@@ -7,6 +7,7 @@ import { getStorageProvider } from '../storage/factory';
 import { publishTierSlideshow } from '../services/tierSlideshowProvenance';
 import { listTierSlideshowUrls } from '../services/tierSlideshowAccess';
 import type { GalleryImage, DuplicateGroup } from '../types';
+import { loadUserKeptIds } from '../services/userKeeps';
 
 interface DuplicateGroupRow {
   id: string;
@@ -90,6 +91,7 @@ router.get('/trips/:id/gallery', (req: Request, res: Response) => {
 
   // Build gallery images (all media, no visibility filter)
   const images: GalleryImage[] = [];
+  const userKept = loadUserKeptIds(db, tripId as string);
 
   for (const groupRow of groupRows) {
     if (!groupRow.default_image_id) continue;
@@ -105,6 +107,7 @@ router.get('/trips/:id/gallery', (req: Request, res: Response) => {
         duplicateGroup: rowToGroup(groupRow),
         thumbnailUrl: `/api/media/${defaultImageRow.id}/thumbnail`,
         originalUrl: `/api/media/${defaultImageRow.id}/original`,
+        userKept: userKept.has(defaultImageRow.id),
       });
     }
   }
@@ -120,6 +123,7 @@ router.get('/trips/:id/gallery', (req: Request, res: Response) => {
       isDefault: false,
       thumbnailUrl: `/api/media/${row.id}/thumbnail`,
       originalUrl: `/api/media/${row.id}/original`,
+      userKept: userKept.has(row.id),
     });
   }
 

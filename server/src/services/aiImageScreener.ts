@@ -1,5 +1,6 @@
 import OpenAI from 'openai';
 import { getDb } from '../database';
+import { NOT_USER_KEPT_SQL, loadUserKeptIds, logUserKeptOverride } from './userKeeps';
 import { getStorageProvider } from '../storage/factory';
 import { TempPathCache } from '../helpers/tempPathCache';
 import { resizeForAnalysis } from './bedrockClient';
@@ -474,8 +475,9 @@ export async function runAiScreening(tripId: string, options?: { skipGrouping?: 
   };
 
   const trashStmt = db.prepare(
-    `UPDATE media_items SET status = 'trashed', trashed_reason = 'ai_screening' WHERE id = ?`
+    `UPDATE media_items SET status = 'trashed', trashed_reason = 'ai_screening' WHERE id = ? AND ${NOT_USER_KEPT_SQL}`
   );
+  const userKept = loadUserKeptIds(db, tripId);
 
   const CONCURRENCY = 3; // Process 3 batches in parallel
 
@@ -527,12 +529,16 @@ export async function runAiScreening(tripId: string, options?: { skipGrouping?: 
 
         if (screening && screening.remove.length > 0) {
           // Mark removed images as trashed
+          // Photos the user restored are not removed (trash-zone 需求 1).
+          let removedCount = 0;
+          const keptOverridden: string[] = [];
           for (const removeIdx of screening.remove) {
             if (removeIdx >= 0 && removeIdx < batch.length) {
-              trashStmt.run(batch[removeIdx].id);
+              if (userKept.has(batch[removeIdx].id)) { keptOverridden.push(batch[removeIdx].id); continue; }
+              if (trashStmt.run(batch[removeIdx].id).changes > 0) removedCount++;
             }
           }
-          const removedCount = screening.remove.filter(i => i >= 0 && i < batch.length).length;
+          logUserKeptOverride('ai_screening', tripId, userKept.size, keptOverridden);
           result.totalRemoved += removedCount;
           result.batchResults.push({
             batch: batchIdx + 1,

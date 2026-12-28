@@ -1,0 +1,226 @@
+// User restore protection (trash-zone 需求 1) through the whole processing pipeline, with mocked
+// local measurements and mocked AI replies (no real AI call):
+//   - B run: blur (W3), local dedup (W4 via the reducer), AI review (W10), scene dedup (W11)
+//   - the user restores those photos → reprocessing keeps them (reopen + every stage), twice
+//   - unprotected photos get exactly the B result
+//   - a restore that happens while a run is in progress is not undone by that run (database guard)
+//   - cancel protection → the next run may trash the photo again; a manual delete stays in the trash
+// The highlight evaluation the pipeline starts in the background is mocked here; its protection is
+// tested in smartCuration/__tests__/userKeepsStages.test.ts (W12, W14, W15).
+import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
+
+const m = vi.hoisted(() => ({
+  blurry: new Set<string>(),
+  dedup: null as null | { keep: string; remove: string },
+  aiReviewTrash: new Set<string>(),
+  sceneTwins: [] as Array<[string, string]>, // [kept, trashed]
+  duringDedup: null as null | (() => void),
+  unreadable: new Set<string>(),
+}));
+
+vi.mock('../../storage/factory', () => ({
+  getStorageProvider: () => ({
+    downloadToTemp: async (p: string) => { if (m.unreadable.has(p.split('/').pop()!)) throw new Error('file missing'); return p; },
+    save: async () => undefined, exists: async () => false,
+  }),
+}));
+vi.mock('../videoAnalyzer', () => ({ analyzeVideo: vi.fn() }));
+vi.mock('../videoEditor', () => ({ editVideo: vi.fn() }));
+vi.mock('../blackFrameDetector', () => ({ detectBlackFrames: vi.fn() }));
+vi.mock('../junkClipDetector', () => ({ detectJunkClip: vi.fn() }));
+vi.mock('../multiVersionGenerator', () => ({ generateVersions: vi.fn(), DEFAULT_PROFILES: {} }));
+vi.mock('../imageAnalyzer', () => ({ analyzeTrip: vi.fn(async () => undefined) }));
+vi.mock('../imageOptimizer', () => ({ optimizeTrip: vi.fn(async () => []) }));
+vi.mock('../thumbnailGenerator', () => ({ generateThumbnailsForTrip: vi.fn(async () => undefined), generateVideoThumbnail: vi.fn() }));
+vi.mock('../coverSelector', () => ({ selectCoverImage: vi.fn(async () => null) }));
+vi.mock('../pythonAnalyzer', () => ({ isPythonAvailable: () => false, getPythonUnavailableReason: () => 'mocked', analyzeImages: vi.fn() }));
+vi.mock('../imageClassifier', () => ({ assessClassification: vi.fn(async () => ({ category: 'landscape', categoryScores: null, source: 'fallback' })) }));
+vi.mock('../blurDetector', () => ({
+  computeSharpness: vi.fn(async () => 100),
+  assessBlur: vi.fn(async (p: string) => (m.blurry.has(p.split('/').pop()!)
+    ? { sharpnessScore: 3, blurStatus: 'blurry', musiqScore: null, source: 'node' }
+    : { sharpnessScore: 300, blurStatus: 'clear', musiqScore: null, source: 'node' })),
+}));
+vi.mock('../hybridDedupEngine', () => ({
+  assessDedup: vi.fn(async (rows: Array<{ id: string; file_path: string }>) => {
+    m.duringDedup?.();
+    const at = (name: string) => rows.findIndex((r) => r.file_path.endsWith(name));
+    const d = m.dedup;
+    const keep = d ? at(d.keep) : -1; const remove = d ? at(d.remove) : -1;
+    const grouped = keep !== -1 && remove !== -1;
+    return {
+      confirmedPairs: grouped ? [{ i: keep, j: remove }] : [],
+      groups: grouped ? [{ indices: [keep, remove], keepIndex: keep }] : [],
+      kept: rows.filter((_, i) => !grouped || i !== remove).map((r) => r.id),
+      removed: grouped ? [rows[remove].id] : [],
+      skippedIndices: [], skippedReasons: {},
+      capabilitiesUsed: { hash: true, clip: false, dinov2: false, llm: false },
+      evidenceByPair: [],
+    };
+  }),
+}));
+vi.mock('../compilationEngine', () => ({ CompilationEngine: class { autoCompile = vi.fn(async () => ({ success: true })); } }));
+vi.mock('../highlightService', async (orig) => ({
+  ...(await orig<typeof import('../highlightService')>()),
+  runHighlightEvaluation: vi.fn(async () => ({ highlightCount: 0 })),
+}));
+vi.mock('../smartCuration/vlmClient', async (orig) => ({
+  ...(await orig<typeof import('../smartCuration/vlmClient')>()),
+  isVLMAvailable: () => true,
+  // One reply serves both AI stages: aiReview reads "results", sceneDedup reads "decisions".
+  callVLM: vi.fn(async ({ images }: { images: Array<{ base64: string }> }) => {
+    const files = images.map((im) => String(im.base64).split('/').pop()!);
+    const results = files.map((f, i) => (m.aiReviewTrash.has(f) ? { index: i, decision: 'trash', reason: 'blurry' } : { index: i, decision: 'keep' }));
+    const decisions = files.map((f, i) => {
+      const twin = m.sceneTwins.find(([, t]) => t === f);
+      const kept = twin ? files.indexOf(twin[0]) : -1;
+      return kept !== -1 ? { index: i, decision: 'trash', reason: 'scene_redundant', sameAs: kept } : { index: i, decision: 'keep' };
+    });
+    return { text: JSON.stringify({ results, decisions }), provider: 'mock', model: 'm', usage: { inputTokens: 1, outputTokens: 1 } };
+  }),
+}));
+vi.mock('../mlQualityService', async (orig) => ({ ...(await orig<typeof import('../mlQualityService')>()), isMLServiceAvailable: async () => false }));
+vi.mock('../dedupEngine', async (orig) => ({
+  ...(await orig<typeof import('../dedupEngine')>()),
+  computeHash: vi.fn(async () => { throw new Error('no hash'); }),
+  computePHash: vi.fn(async () => { throw new Error('no hash'); }),
+}));
+vi.mock('../bedrockClient', async (orig) => ({ ...(await orig<typeof import('../bedrockClient')>()), resizeForAnalysis: vi.fn(async (p: string) => p) }));
+vi.mock('../smartCuration/debugReportWriter', () => ({ writeDebugReport: vi.fn(async () => '/tmp/report.json') }));
+vi.mock('fs', async (importOriginal) => {
+  const actual = (await importOriginal()) as any;
+  return { ...actual, default: { ...actual, readFileSync: vi.fn().mockReturnValue(Buffer.from('fake')), existsSync: vi.fn().mockReturnValue(true) } };
+});
+
+import { randomUUID } from 'crypto';
+import { getDb, closeDb } from '../../database';
+import { runTripProcessingPipeline } from './runTripProcessingPipeline';
+import { addUserKeep, removeUserKeep, isUserKept } from '../userKeeps';
+
+let trip: string;
+const ids: Record<string, string> = {};
+const NAMES = ['a.jpg', 'blurry.jpg', 'keeper.jpg', 'dup.jpg', 'aibad.jpg', 'scene0.jpg', 'scene1.jpg', 'b.jpg'];
+
+function setup(): void {
+  trip = randomUUID();
+  const db = getDb(); const now = new Date().toISOString();
+  db.prepare('INSERT INTO trips (id, title, created_at, updated_at) VALUES (?, ?, ?, ?)').run(trip, 'keeps', now, now);
+  NAMES.forEach((n, i) => {
+    ids[n] = randomUUID();
+    db.prepare(
+      `INSERT INTO media_items (id, trip_id, file_path, media_type, mime_type, original_filename, file_size, status, created_at, width, height)
+       VALUES (?, ?, ?, 'image', 'image/jpeg', ?, 1000, 'active', ?, 100, 100)`,
+    ).run(ids[n], trip, `${trip}/originals/${n}`, n, new Date(Date.parse('2026-10-16T16:00:00Z') + i * 60_000).toISOString());
+  });
+}
+function statuses(): Record<string, string> {
+  return Object.fromEntries(NAMES.map((n) => {
+    const r = getDb().prepare('SELECT status, trashed_reason FROM media_items WHERE id = ?').get(ids[n]) as { status: string; trashed_reason: string | null };
+    return [n, r.status === 'trashed' ? `trashed:${r.trashed_reason}` : r.status];
+  }));
+}
+/** What PUT /api/media/:id/restore does (the route itself is tested in routes/userKeepsRoutes.test.ts). */
+function restore(name: string): void {
+  const db = getDb();
+  db.transaction(() => {
+    const prev = (db.prepare('SELECT trashed_reason FROM media_items WHERE id = ?').get(ids[name]) as { trashed_reason: string | null }).trashed_reason;
+    db.prepare("UPDATE media_items SET status = 'active', trashed_reason = NULL WHERE id = ?").run(ids[name]);
+    addUserKeep(db, { mediaId: ids[name], tripId: trip, userId: 'u', source: 'restore', prevReason: prev });
+  })();
+}
+const run = () => runTripProcessingPipeline(trip);
+
+const B = {
+  'a.jpg': 'active', 'blurry.jpg': 'trashed:blur', 'keeper.jpg': 'active', 'dup.jpg': 'trashed:duplicate',
+  'aibad.jpg': 'trashed:blurry', 'scene0.jpg': 'active', 'scene1.jpg': 'trashed:scene_redundant', 'b.jpg': 'active',
+};
+
+describe('pipeline with user restore protection', () => {
+  beforeEach(() => {
+    m.blurry = new Set(['blurry.jpg']);
+    m.dedup = { keep: 'keeper.jpg', remove: 'dup.jpg' };
+    m.aiReviewTrash = new Set(['aibad.jpg']);
+    m.sceneTwins = [['scene0.jpg', 'scene1.jpg']];
+    m.duringDedup = null;
+    m.unreadable = new Set();
+    process.env.AI_REFINEMENT_ENABLED = 'false';
+    setup();
+  });
+  afterEach(() => { delete process.env.AI_REFINEMENT_ENABLED; closeDb(); });
+
+  it('B run without protection: every stage trashes its photo', async () => {
+    await run();
+    expect(statuses()).toEqual(B);
+  });
+
+  it('restored photos survive two reprocessing runs; unprotected photos get the B result', async () => {
+    await run();
+    expect(statuses()).toEqual(B);
+    for (const n of ['blurry.jpg', 'dup.jpg', 'aibad.jpg', 'scene1.jpg']) restore(n);
+    for (let pass = 0; pass < 2; pass++) {
+      await run();
+      expect(statuses()).toEqual(Object.fromEntries(Object.keys(B).map((n) => [n, 'active'])));
+    }
+    // the measurements are still recorded for the protected blurry photo
+    expect(getDb().prepare('SELECT blur_status, sharpness_score FROM media_items WHERE id = ?').get(ids['blurry.jpg'])).toEqual({ blur_status: 'blurry', sharpness_score: 3 });
+  });
+
+  it('a protected photo is the keeper for others: its duplicate and scene twin are still trashed against it', async () => {
+    m.dedup = { keep: 'keeper.jpg', remove: 'dup.jpg' };
+    restore('keeper.jpg'); restore('scene0.jpg'); // protected although never trashed
+    await run();
+    expect(statuses()).toEqual(B);
+  });
+
+  it('two protected photos in one duplicate group and one scene are both kept', async () => {
+    await run();
+    restore('dup.jpg'); restore('scene1.jpg');
+    getDb().prepare("INSERT INTO media_user_keeps (media_id, trip_id, kept_by, source, created_at) VALUES (?, ?, 'u', 'restore', 'x'), (?, ?, 'u', 'restore', 'x')")
+      .run(ids['keeper.jpg'], trip, ids['scene0.jpg'], trip);
+    await run();
+    expect(statuses()).toMatchObject({ 'keeper.jpg': 'active', 'dup.jpg': 'active', 'scene0.jpg': 'active', 'scene1.jpg': 'active' });
+  });
+
+  it('a restore while a run is in progress is not undone by that run (decision made before the restore)', async () => {
+    await run();
+    // next run: blur has already trashed blurry.jpg when the user restores it (during dedup, before write)
+    m.duringDedup = () => restore('blurry.jpg');
+    await run();
+    expect(statuses()['blurry.jpg']).toBe('active');
+    expect(isUserKept(getDb(), ids['blurry.jpg'])).toBe(true);
+    m.duringDedup = null;
+    await run();
+    expect(statuses()['blurry.jpg']).toBe('active');
+  });
+
+  it('cancel protection: the next run trashes the photo again; a manual delete of a protected photo stays in the trash', async () => {
+    await run();
+    restore('aibad.jpg'); restore('scene1.jpg');
+    await run();
+    expect(statuses()).toMatchObject({ 'aibad.jpg': 'active', 'scene1.jpg': 'active' });
+    removeUserKeep(getDb(), ids['aibad.jpg']);
+    // manual delete as PUT /api/trips/:id/media/trash does it
+    getDb().prepare("UPDATE media_items SET status = 'trashed', trashed_reason = 'manual' WHERE id = ?").run(ids['scene1.jpg']);
+    removeUserKeep(getDb(), ids['scene1.jpg']);
+    await run();
+    expect(statuses()).toMatchObject({ 'aibad.jpg': 'trashed:blurry', 'scene1.jpg': 'trashed:manual' });
+  });
+
+  it('after a rollback window: a protected photo trashed by the old code is reopened and kept by the next run', async () => {
+    await run();
+    restore('scene1.jpg');
+    // B code ignores the table: during a rollback a reprocess trashes it again, the record stays
+    getDb().prepare("UPDATE media_items SET status = 'trashed', trashed_reason = 'scene_redundant' WHERE id = ?").run(ids['scene1.jpg']);
+    await run(); // upgraded code again
+    expect(statuses()['scene1.jpg']).toBe('active');
+  });
+
+  it('W5: a reopened photo that cannot be read goes back to the trash, unless it is protected', async () => {
+    await run();
+    restore('scene1.jpg');
+    for (const n of ['scene1.jpg', 'dup.jpg']) getDb().prepare("UPDATE media_items SET status = 'trashed', trashed_reason = 'scene_redundant' WHERE id = ?").run(ids[n]);
+    m.unreadable = new Set(['scene1.jpg', 'dup.jpg']);
+    await run();
+    expect(statuses()).toMatchObject({ 'dup.jpg': 'trashed:scene_redundant', 'scene1.jpg': 'active' });
+  });
+});
