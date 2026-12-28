@@ -7,7 +7,8 @@ import { getStorageProvider } from '../storage/factory';
 import { publishTierSlideshow } from '../services/tierSlideshowProvenance';
 import { listTierSlideshowUrls } from '../services/tierSlideshowAccess';
 import type { GalleryImage, DuplicateGroup } from '../types';
-import { loadUserKeptIds } from '../services/userKeeps';
+import { loadUserKeptIds, listedImageSql } from '../services/userKeeps';
+import { checkFileStatuses } from '../helpers/fileStatus';
 
 interface DuplicateGroupRow {
   id: string;
@@ -67,7 +68,7 @@ router.get('/trips', (req: Request, res: Response) => {
 });
 
 // GET /api/my/trips/:id/gallery — Return all media for user's own trip (no visibility filter)
-router.get('/trips/:id/gallery', (req: Request, res: Response) => {
+router.get('/trips/:id/gallery', async (req: Request, res: Response) => {
   const db = getDb();
   const tripId = req.params.id;
   const userId = req.user!.userId;
@@ -114,7 +115,7 @@ router.get('/trips/:id/gallery', (req: Request, res: Response) => {
 
   // Get ungrouped images
   const ungroupedRows = db.prepare(
-    `SELECT * FROM media_items WHERE trip_id = ? AND media_type = ? AND duplicate_group_id IS NULL AND status = 'active'`
+    `SELECT * FROM media_items WHERE trip_id = ? AND media_type = ? AND ${listedImageSql('')} AND status = 'active'`
   ).all(tripId, 'image') as MediaItemRow[];
 
   for (const row of ungroupedRows) {
@@ -154,6 +155,13 @@ router.get('/trips/:id/gallery', (req: Request, res: Response) => {
       thumbnailUrl: `/api/media/${row.id}/thumbnail`,
     }));
 
+  // A protected photo whose file is missing or cannot be read must not look like a normal
+  // photo (trash-zone 需求 1 AC 17): checked for protected photos only.
+  const keptImages = images.filter((i) => i.userKept);
+  if (keptImages.length > 0) {
+    const statuses = await checkFileStatuses(getStorageProvider(), keptImages.map((i) => ({ id: i.item.id, filePath: i.item.filePath })));
+    for (const i of keptImages) i.fileStatus = statuses.get(i.item.id);
+  }
   const galleryData = { trip, images, videos, originalVideos, compiledVideos };
   return res.json(galleryData);
 });

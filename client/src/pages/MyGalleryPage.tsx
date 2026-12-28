@@ -114,7 +114,7 @@ export default function MyGalleryPage() {
   // Trash zone state
   const [trashedItems, setTrashedItems] = useState<TrashedItem[]>([]);
   // Restore protection ("我比较重视", trash-zone 需求 1): result line for restore / cancel
-  const [keepNotice, setKeepNotice] = useState<{ kind: 'ok' | 'error'; text: string } | null>(null);
+  const [keepNotice, setKeepNotice] = useState<{ kind: 'ok' | 'warning' | 'error'; text: string } | null>(null);
 
   // Multi-select mode state
   const [multiSelectMode, setMultiSelectMode] = useState(false);
@@ -510,7 +510,14 @@ export default function MyGalleryPage() {
     try {
       const res = await authFetch(`/api/media/${mediaId}/restore`, { method: 'PUT' });
       if (!res.ok) throw new Error('restore failed');
-      setKeepNotice({ kind: 'ok', text: '已恢复，并标记为「我比较重视」：以后自动处理不会再移走这张照片。' });
+      const body = await res.json().catch(() => ({})) as { fileStatus?: string };
+      if (body.fileStatus === 'missing') {
+        setKeepNotice({ kind: 'warning', text: '已恢复并标记为「我比较重视」，但这张照片的原文件已缺失，无法正常显示。保护记录保留，没有删除任何内容。' });
+      } else if (body.fileStatus === 'unavailable') {
+        setKeepNotice({ kind: 'warning', text: '已恢复并标记为「我比较重视」，但文件暂时无法读取，请稍后刷新再看。' });
+      } else {
+        setKeepNotice({ kind: 'ok', text: '已恢复，并标记为「我比较重视」：以后自动处理不会再移走这张照片。' });
+      }
       await fetchGallery();
       await fetchTrash();
     } catch {
@@ -1418,6 +1425,26 @@ export default function MyGalleryPage() {
                     🔗 {similarGroupByPhotoId.get(img.item.id)!.memberPhotoIds.length}
                   </button>
                 )}
+                {img.fileStatus && img.fileStatus !== 'ok' && (
+                  <div
+                    data-testid={`file-status-${img.item.id}`}
+                    role="status"
+                    style={{
+                      position: 'absolute',
+                      left: 0,
+                      right: 0,
+                      top: '42%',
+                      background: 'rgba(138,59,0,0.85)',
+                      color: '#fff',
+                      fontSize: '0.8rem',
+                      padding: '6px 8px',
+                      textAlign: 'center',
+                      zIndex: 1,
+                    }}
+                  >
+                    {img.fileStatus === 'missing' ? '⚠ 原文件缺失（已保护，未删除）' : '⚠ 文件暂时无法读取'}
+                  </div>
+                )}
                 {img.userKept && !multiSelectMode && (
                   <button
                     onClick={(e) => { e.stopPropagation(); handleCancelKeep(img.item.id); }}
@@ -1988,7 +2015,7 @@ export default function MyGalleryPage() {
 
       {keepNotice && (
         <div
-          role={keepNotice.kind === 'error' ? 'alert' : 'status'}
+          role={keepNotice.kind === 'ok' ? 'status' : 'alert'}
           data-testid="keep-notice"
           style={{
             marginTop: '16px',
@@ -1998,8 +2025,8 @@ export default function MyGalleryPage() {
             display: 'flex',
             alignItems: 'center',
             gap: '8px',
-            background: keepNotice.kind === 'error' ? '#fdecea' : '#fff8e1',
-            color: keepNotice.kind === 'error' ? '#b71c1c' : '#6d5300',
+            background: keepNotice.kind === 'error' ? '#fdecea' : keepNotice.kind === 'warning' ? '#fff3e0' : '#fff8e1',
+            color: keepNotice.kind === 'error' ? '#b71c1c' : keepNotice.kind === 'warning' ? '#8a3b00' : '#6d5300',
           }}
         >
           <span style={{ flex: 1 }}>{keepNotice.text}</span>

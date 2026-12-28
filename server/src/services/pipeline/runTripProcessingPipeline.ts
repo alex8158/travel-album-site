@@ -54,6 +54,7 @@ import {
 import type { MediaItemRow } from '../../helpers/mediaItemRow';
 import { NEW_COMPILED_VERSION_SQL } from '../../helpers/compiledThumbnail';
 import { NOT_USER_KEPT_SQL, loadUserKeptIds, logUserKeptOverride } from '../userKeeps';
+import { checkFileStatus } from '../../helpers/fileStatus';
 
 // ---------------------------------------------------------------------------
 // DB row type for collectInputs query
@@ -570,12 +571,29 @@ export async function runTripProcessingPipeline(
     }
     try {
       contexts = await collectInputs(tripId, tempCache);
+      // A protected photo whose file cannot be read stays protected and in the album, and is
+      // marked as a file problem, not a quality problem (trash-zone 需求 1 AC 16–18):
+      // missing = the storage confirms it is gone; read_failed = it exists but could not be
+      // read; storage_error = the storage could not answer (temporary).
+      for (const c of contexts.filter((x) => !x.downloadOk && userKeptIds.has(x.mediaId))) {
+        const f = await checkFileStatus(storageProvider, c.filePath);
+        const state = f.status === 'missing' ? 'missing' : f.status === 'ok' ? 'read_failed' : 'storage_error';
+        c.processingErrors.push(`[file:${state}] ${c.downloadError ?? ''}`.trim());
+        console.warn(
+          `[userKeeps] tripId=${tripId} mediaId=${c.mediaId} stage=collectInputs file=${state} protected=true ` +
+          `action=${reopened.has(c.mediaId) ? 'kept_active_not_returned_to_trash' : 'kept_active'} error=${(c.downloadError ?? '').slice(0, 160)}`
+        );
+      }
       // A reopened photo whose file cannot be read goes back to the trash with
       // its previous reason instead of becoming a broken active photo.
       const unreadable = contexts.filter((c) => !c.downloadOk && reopened.has(c.mediaId));
       if (unreadable.length > 0) {
         const back = db.prepare(`UPDATE media_items SET status = 'trashed', trashed_reason = ? WHERE id = ? AND ${NOT_USER_KEPT_SQL}`);
-        for (const c of unreadable) back.run(reopened.get(c.mediaId)!, c.mediaId);
+        const markFile = db.prepare(`UPDATE media_items SET processing_error = ? WHERE id = ?`);
+        for (const c of unreadable) {
+          // a protected photo is not put back (database guard); it keeps its file-problem mark
+          if (back.run(reopened.get(c.mediaId)!, c.mediaId).changes === 0) markFile.run(c.processingErrors.join('; '), c.mediaId);
+        }
         contexts = contexts.filter((c) => !(unreadable.includes(c)));
         contexts.forEach((c, i) => { c.index = i; });
         console.warn(`[pipeline] reopen: ${unreadable.length} reopened images unreadable, returned to trash`);

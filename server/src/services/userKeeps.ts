@@ -24,6 +24,18 @@ export const NOT_USER_KEPT_SQL = 'id NOT IN (SELECT media_id FROM media_user_kee
 /** SQL expression that is 1 when the row being updated is protected. */
 export const IS_USER_KEPT_SQL = 'id IN (SELECT media_id FROM media_user_keeps)';
 
+/**
+ * Gallery listing condition (trash-zone 需求 1 AC 15): an active image is listed when it is in no
+ * duplicate group (B rule), or when the user restored it although it is a non-default member of a
+ * historical duplicate group (B lists only the group's default image, so a restored member would
+ * stay hidden). `alias` is the media_items alias of the query ('' for none).
+ */
+export function listedImageSql(alias: string): string {
+  const a = alias ? `${alias}.` : '';
+  return `(${a}duplicate_group_id IS NULL OR (${a}id IN (SELECT media_id FROM media_user_keeps)` +
+    ` AND ${a}id NOT IN (SELECT default_image_id FROM duplicate_groups WHERE default_image_id IS NOT NULL)))`;
+}
+
 export type UserKeepSource = 'restore' | 'batch_restore' | 'manual_protect';
 
 export function loadUserKeptIds(db: Database.Database, tripId: string): Set<string> {

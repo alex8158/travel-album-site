@@ -5,6 +5,7 @@ import type { MediaItem, DuplicateGroup, GalleryData, GalleryImage } from '../ty
 import { TripRow, rowToTrip } from '../helpers/tripRow';
 import { MediaItemRow, rowToMediaItem } from '../helpers/mediaItemRow';
 import { authMiddleware } from '../middleware/auth';
+import { listedImageSql } from '../services/userKeeps';
 import { normalizeTagName } from '../services/tagGenerator';
 
 const router = Router();
@@ -103,7 +104,7 @@ router.get('/:id/gallery', authMiddleware, (req: Request, res: Response) => {
   if (category) ungroupedParams.push(category);
 
   const ungroupedRows = db.prepare(
-    `SELECT m.* FROM media_items m ${tagJoin} WHERE m.trip_id = ? AND m.media_type = ? AND m.duplicate_group_id IS NULL AND m.status = 'active' ${visibilityClause} ${tagClause} ${categoryClause}`
+    `SELECT m.* FROM media_items m ${tagJoin} WHERE m.trip_id = ? AND m.media_type = ? AND ${listedImageSql('m')} AND m.status = 'active' ${visibilityClause} ${tagClause} ${categoryClause}`
   ).all(...ungroupedParams) as MediaItemRow[];
 
   for (const row of ungroupedRows) {

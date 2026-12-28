@@ -80,3 +80,19 @@ CREATE INDEX IF NOT EXISTS idx_media_user_keeps_trip ON media_user_keeps(trip_id
 - `server/src/services/pipeline/userKeepsPipeline.test.ts`：整条流程。B 结果；恢复后连续两次重新处理；作为保留照片；同组多张受保护；处理中恢复（数据库守卫）；取消保护和手动删除。
 - `server/src/services/qualitySelector.test.ts`：W7。
 - `client/src/pages/MyGalleryPage.userKeeps.test.tsx`：标识、取消确认、恢复提示、失败提示、删除前提示。
+
+### 第 57 轮补齐
+
+- **历史重复组可见性**：
+  - 原因：B 版相册只列出每个重复组的 `default_image_id` 和 `duplicate_group_id IS NULL` 的照片。所以一个非默认成员恢复后虽然是 `active`，但页面不会列出它。
+  - 修复：三个列表接口都改用 `listedImageSql()`，条件是"没有分组，或者受保护且不是任何组的默认照片"。
+  - 不修改 `duplicate_groups` 和 `duplicate_group_id`。取消保护后，照片按 B 版规则重新被隐藏。
+- **文件状态**：
+  - 判断工具是 `helpers/fileStatus.ts`：`exists()` 返回 false 记为 `missing`；`exists()` 抛出异常记为 `unavailable`（暂时）。
+  - 处理流程里区分 `read_failed`（文件存在但读取失败）。
+  - 只检查受保护照片，不对整本相册逐张查询存储。
+  - 不改数据库结构：标记写在已有的 `processing_error` 列中。
+- **并发**：
+  - 恢复和手动删除都使用 `BEGIN IMMEDIATE`（better-sqlite3 的 `.immediate()`），先取得写锁，再在锁内重新读取状态。
+  - 如果使用 DEFERRED 事务，事务开始时读到的快照可能已经过时，写入时会直接报 SQLITE_BUSY（500 错误），不会等待。
+  - 跨进程测试见 `routes/userKeepsRace.test.ts`：两个子进程各自用独立连接连到同一个数据库文件，测试用第三个连接持有写锁来安排竞争顺序。

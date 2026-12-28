@@ -268,6 +268,8 @@ describe('W14 / W15 highlight evaluation', () => {
     expect(b).toEqual({ p0: 'trashed:duplicate', p1: 'active', p2: 'trashed:duplicate', p3: 'active' });
     expect(kept).toEqual(withKept(b, ['p2']));
     expect(overriddenCount('highlight_similar_group')).toBe(1);
+    // the protected photo is still evaluated for 精选 / 精华 like any other photo
+    expect(getDb().prepare('SELECT count(*) n FROM highlight_results WHERE photo_id = ?').get(ids.p2)).toEqual({ n: 1 });
   });
   it('W15 overexposure: a protected flagged photo stays, an unprotected one is trashed', async () => {
     album(4);

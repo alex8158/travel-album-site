@@ -85,6 +85,8 @@ export interface GalleryImage {
   originalUrl: string;
   /** Owner gallery only: restored by the user, protected from automatic trash (trash-zone 需求 1). */
   userKept?: boolean;
+  /** Owner gallery, protected photos only: whether the stored file is there (helpers/fileStatus.ts). */
+  fileStatus?: 'ok' | 'missing' | 'unavailable';
 }
 
 export interface QualityScore {

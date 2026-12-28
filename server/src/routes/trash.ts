@@ -8,6 +8,7 @@ import { getStorageProvider } from '../storage/factory';
 import { clearHighlightTierForPhotos } from '../services/highlightService';
 import { setManualCategory, type RealCategory } from '../services/categorySource';
 import { addUserKeep, removeUserKeep } from '../services/userKeeps';
+import { checkFileStatus } from '../helpers/fileStatus';
 
 const router = Router();
 
@@ -51,24 +52,37 @@ router.put('/trips/:id/media/trash', authMiddleware, requireAuth, (req: Request,
     // cancels restore protection (trash-zone 需求 1 AC 6), in the same transaction: if
     // either write fails, the photo stays active and protected.
     const placeholders = mediaIds.map(() => '?').join(',');
+    // Photos the user saw as active when deciding (B rule: only active photos are moved).
+    const ids = (db.prepare(
+      `SELECT id FROM media_items WHERE trip_id = ? AND id IN (${placeholders}) AND status = 'active'`
+    ).all(tripId, ...mediaIds) as Array<{ id: string }>).map((r) => r.id);
     const result = db.transaction(() => {
-      const ids = (db.prepare(
-        `SELECT id FROM media_items WHERE trip_id = ? AND id IN (${placeholders}) AND status = 'active'`
-      ).all(tripId, ...mediaIds) as Array<{ id: string }>).map((r) => r.id);
       const update = db.prepare(
         `UPDATE media_items SET status = 'trashed', trashed_reason = 'manual' WHERE id = ? AND status = 'active'`
       );
+      // An automatic step trashed the photo between the request and this transaction: the
+      // user's delete still wins, so the next run does not reopen it as an automatic trash.
+      const takeOver = db.prepare(
+        `UPDATE media_items SET trashed_reason = 'manual'
+          WHERE id = ? AND status = 'trashed' AND (trashed_reason IS NULL OR trashed_reason NOT IN ('manual', 'upload_cancelled'))`
+      );
       let changes = 0;
       let unkept = 0;
+      let takenOver = 0;
       for (const mediaId of ids) {
         if (update.run(mediaId).changes > 0) {
           changes++;
           if (removeUserKeep(db, mediaId)) unkept++;
+        } else if (takeOver.run(mediaId).changes > 0) {
+          changes++;
+          takenOver++;
+          removeUserKeep(db, mediaId);
         }
       }
+      if (takenOver > 0) console.log(`[userKeeps] tripId=${tripId} manual trash took over ${takenOver} photo(s) an automatic step had just trashed userId=${req.user!.userId}`);
       if (unkept > 0) console.log(`[userKeeps] tripId=${tripId} manual trash cancelled protection of ${unkept} photo(s) userId=${req.user!.userId}`);
       return { changes };
-    })();
+    }).immediate(); // write lock first: the checks inside see the latest committed state
 
     // Cascade: clear highlight tier flag for trashed photos
     if (result.changes > 0) {
@@ -143,7 +157,7 @@ router.delete('/trips/:id/trash', authMiddleware, requireAuth, async (req: Reque
 });
 
 // PUT /api/media/:id/restore — Restore a single trashed item to active (owner or admin)
-router.put('/media/:id/restore', authMiddleware, requireAuth, (req: Request, res: Response, next: NextFunction) => {
+router.put('/media/:id/restore', authMiddleware, requireAuth, async (req: Request, res: Response, next: NextFunction) => {
   try {
     const db = getDb();
     const mediaId = req.params.id;
@@ -170,23 +184,41 @@ router.put('/media/:id/restore', authMiddleware, requireAuth, (req: Request, res
 
     // Restore and protection in one transaction (trash-zone 需求 1 AC 1): the status
     // check is repeated in the UPDATE so a concurrent restore or delete cannot slip in.
-    const restored = db.transaction(() => {
-      const info = db.prepare(
-        "UPDATE media_items SET status = 'active', trashed_reason = NULL WHERE id = ? AND status = 'trashed'"
-      ).run(mediaId);
-      if (info.changes === 0) return false;
-      addUserKeep(db, { mediaId: row.id, tripId: row.trip_id, userId: req.user!.userId, source: 'restore', prevReason: row.trashed_reason });
-      return true;
-    })();
-    if (!restored) {
+    // The status is read again under the write lock:
+    //  - still trashed → restore and protect;
+    //  - already active (a concurrent restore, or a processing run reopened it) → protect, the
+    //    user's decision is recorded either way;
+    //  - anything else (permanently deleted meanwhile) → refused, nothing is written.
+    const outcome = db.transaction((): 'restored' | 'already_active' | 'refused' => {
+      const now = db.prepare('SELECT status FROM media_items WHERE id = ?').get(row.id) as { status: string } | undefined;
+      const keep = { mediaId: row.id, tripId: row.trip_id, userId: req.user!.userId, source: 'restore' as const, prevReason: row.trashed_reason };
+      if (now?.status === 'trashed') {
+        db.prepare("UPDATE media_items SET status = 'active', trashed_reason = NULL WHERE id = ? AND status = 'trashed'").run(row.id);
+        addUserKeep(db, keep);
+        return 'restored';
+      }
+      if (now?.status === 'active') {
+        addUserKeep(db, keep);
+        return 'already_active';
+      }
+      return 'refused';
+    }).immediate(); // write lock first: the checks inside see the latest committed state
+    if (outcome === 'refused') {
       throw new AppError(400, 'INVALID_STATUS', '该文件不在待删除区');
     }
+    if (outcome === 'already_active') console.log(`[userKeeps] tripId=${row.trip_id} mediaId=${row.id} restore arrived after the photo was already back; protection recorded`);
 
     const updated = db.prepare(
       'SELECT * FROM media_items WHERE id = ?'
     ).get(mediaId) as MediaItemRow;
 
-    return res.json({ ...rowToMediaItem(updated), userKept: true });
+    // The restore and the protection hold even when the file is gone; the response says so
+    // instead of reporting a normal photo (trash-zone 需求 1 AC 17).
+    const file = await checkFileStatus(getStorageProvider(), updated.file_path);
+    if (file.status !== 'ok') {
+      console.warn(`[userKeeps] tripId=${updated.trip_id} mediaId=${updated.id} restored and protected, file=${file.status}${file.error ? ` error=${file.error}` : ''}`);
+    }
+    return res.json({ ...rowToMediaItem(updated), userKept: true, fileStatus: file.status });
   } catch (err) {
     next(err);
   }

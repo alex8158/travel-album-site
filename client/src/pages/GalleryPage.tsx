@@ -57,6 +57,8 @@ export interface GalleryImage {
   originalUrl: string;
   /** Owner gallery only: the user restored this photo, so automatic processing will not trash it again. */
   userKept?: boolean;
+  /** Owner gallery, protected photos only: 'missing' = file confirmed gone, 'unavailable' = could not be read now. */
+  fileStatus?: 'ok' | 'missing' | 'unavailable';
 }
 
 export interface GalleryVideo {

@@ -16,12 +16,18 @@ const m = vi.hoisted(() => ({
   sceneTwins: [] as Array<[string, string]>, // [kept, trashed]
   duringDedup: null as null | (() => void),
   unreadable: new Set<string>(),
+  existsMode: {} as Record<string, 'yes' | 'no' | 'throw'>,
 }));
 
 vi.mock('../../storage/factory', () => ({
   getStorageProvider: () => ({
     downloadToTemp: async (p: string) => { if (m.unreadable.has(p.split('/').pop()!)) throw new Error('file missing'); return p; },
-    save: async () => undefined, exists: async () => false,
+    save: async () => undefined,
+    exists: async (p: string) => {
+      const mode = m.existsMode[p.split('/').pop()!] ?? 'no';
+      if (mode === 'throw') throw new Error('storage timeout');
+      return mode === 'yes';
+    },
   }),
 }));
 vi.mock('../videoAnalyzer', () => ({ analyzeVideo: vi.fn() }));
@@ -95,7 +101,7 @@ vi.mock('fs', async (importOriginal) => {
 import { randomUUID } from 'crypto';
 import { getDb, closeDb } from '../../database';
 import { runTripProcessingPipeline } from './runTripProcessingPipeline';
-import { addUserKeep, removeUserKeep, isUserKept } from '../userKeeps';
+import { addUserKeep, removeUserKeep, isUserKept, listedImageSql } from '../userKeeps';
 
 let trip: string;
 const ids: Record<string, string> = {};
@@ -143,6 +149,7 @@ describe('pipeline with user restore protection', () => {
     m.sceneTwins = [['scene0.jpg', 'scene1.jpg']];
     m.duringDedup = null;
     m.unreadable = new Set();
+    m.existsMode = {};
     process.env.AI_REFINEMENT_ENABLED = 'false';
     setup();
   });
@@ -222,5 +229,45 @@ describe('pipeline with user restore protection', () => {
     m.unreadable = new Set(['scene1.jpg', 'dup.jpg']);
     await run();
     expect(statuses()).toMatchObject({ 'dup.jpg': 'trashed:scene_redundant', 'scene1.jpg': 'active' });
+  });
+
+  it('file problems of protected photos: kept active and protected, marked missing / read_failed / storage_error; unprotected unchanged (B)', async () => {
+    await run();
+    for (const n of ['a.jpg', 'keeper.jpg', 'b.jpg']) restore(n); // active photos the user protected earlier
+    m.unreadable = new Set(['a.jpg', 'keeper.jpg', 'b.jpg', 'scene0.jpg']);
+    m.existsMode = { 'a.jpg': 'no', 'keeper.jpg': 'yes', 'b.jpg': 'throw', 'scene0.jpg': 'no' };
+    const warn = vi.spyOn(console, 'warn');
+    await run();
+    const err = (n: string) => (getDb().prepare('SELECT processing_error e FROM media_items WHERE id = ?').get(ids[n]) as { e: string | null }).e ?? '';
+    expect(err('a.jpg')).toContain('[file:missing]');
+    expect(err('keeper.jpg')).toContain('[file:read_failed]');
+    expect(err('b.jpg')).toContain('[file:storage_error]');
+    expect(err('scene0.jpg')).not.toContain('[file:'); // unprotected: B text only
+    expect(err('scene0.jpg')).toContain('[download]');
+    for (const n of ['a.jpg', 'keeper.jpg', 'b.jpg']) {
+      expect(statuses()[n]).toBe('active');
+      expect(isUserKept(getDb(), ids[n])).toBe(true);
+    }
+    expect(statuses()['scene0.jpg']).toBe('active'); // B: an unreadable active photo is not trashed
+    const lines = warn.mock.calls.map((c) => String(c[0])).filter((l) => l.includes('stage=collectInputs'));
+    expect(lines.map((l) => /file=(\w+)/.exec(l)![1]).sort()).toEqual(['missing', 'read_failed', 'storage_error']);
+    expect(lines.every((l) => l.includes('protected=true') && l.includes(`tripId=${trip}`))).toBe(true);
+    warn.mockRestore();
+  });
+
+  it('a restored non-default member of a historical duplicate group is listed and stays listed after reprocessing', async () => {
+    const g = randomUUID();
+    getDb().prepare(`INSERT INTO duplicate_groups (id, trip_id, default_image_id, image_count, created_at) VALUES (?, ?, ?, 2, 'x')`).run(g, trip, ids['keeper.jpg']);
+    getDb().prepare('UPDATE media_items SET duplicate_group_id = ? WHERE id IN (?, ?)').run(g, ids['keeper.jpg'], ids['dup.jpg']);
+    await run();
+    const listed = () => (getDb().prepare(`SELECT id FROM media_items WHERE trip_id = ? AND media_type = 'image' AND status = 'active' AND ${listedImageSql('')}`).all(trip) as Array<{ id: string }>).map((r) => r.id);
+    expect(listed()).not.toContain(ids['dup.jpg']);
+    restore('dup.jpg');
+    for (let pass = 0; pass < 2; pass++) {
+      await run();
+      expect(statuses()['dup.jpg']).toBe('active');
+      expect(listed()).toContain(ids['dup.jpg']);
+      expect(getDb().prepare('SELECT duplicate_group_id g FROM media_items WHERE id = ?').get(ids['dup.jpg'])).toEqual({ g });
+    }
   });
 });

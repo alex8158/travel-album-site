@@ -112,4 +112,26 @@ describe('MyGalleryPage restore protection', () => {
     ]);
     expect(calls.some((c) => c.url === '/api/trips/trip-1/media/trash')).toBe(false);
   });
+
+  it('a protected photo whose file is missing or unreadable is marked, not shown as a normal photo', async () => {
+    gallery = { ...gallery, images: [{ ...image('kept-1', true), fileStatus: 'missing' }, { ...image('plain-1', true), fileStatus: 'unavailable' }] as any };
+    renderPage();
+    expect(await screen.findByTestId('file-status-kept-1')).toHaveTextContent('原文件缺失（已保护，未删除）');
+    expect(screen.getByTestId('file-status-plain-1')).toHaveTextContent('文件暂时无法读取');
+  });
+
+  it('restore of a photo whose file is missing warns instead of reporting a normal success', async () => {
+    mockedAuthFetch.mockImplementation((input: RequestInfo | URL, init?: RequestInit) => {
+      const url = String(input);
+      if (url === '/api/my/trips/trip-1/gallery') return Promise.resolve(json(gallery));
+      if (url === '/api/trips/trip-1/trash' && (init?.method ?? 'GET') === 'GET') return Promise.resolve(json(trash));
+      if (url === '/api/media/gone-1/restore') return Promise.resolve(json({ id: 'gone-1', userKept: true, fileStatus: 'missing' }));
+      return Promise.resolve(json({}));
+    });
+    renderPage();
+    fireEvent.click(await screen.findByTestId('trash-restore-gone-1'));
+    const notice = await screen.findByTestId('keep-notice');
+    expect(notice).toHaveTextContent('原文件已缺失，无法正常显示');
+    expect(notice).toHaveAttribute('role', 'alert');
+  });
 });

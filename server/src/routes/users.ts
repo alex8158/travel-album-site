@@ -3,6 +3,7 @@ import { getDb } from '../database';
 import { TripRow, rowToTrip } from '../helpers/tripRow';
 import { MediaItemRow, rowToMediaItem } from '../helpers/mediaItemRow';
 import { authMiddleware, requireAuth } from '../middleware/auth';
+import { listedImageSql } from '../services/userKeeps';
 import type { GalleryImage, GalleryData, DuplicateGroup } from '../types';
 
 interface DuplicateGroupRow {
@@ -97,7 +98,7 @@ router.get('/me/trips/:id/gallery', (req: Request, res: Response) => {
 
   // Get ungrouped images
   const ungroupedRows = db.prepare(
-    `SELECT * FROM media_items WHERE trip_id = ? AND media_type = ? AND duplicate_group_id IS NULL AND status = 'active'`
+    `SELECT * FROM media_items WHERE trip_id = ? AND media_type = ? AND ${listedImageSql('')} AND status = 'active'`
   ).all(tripId, 'image') as MediaItemRow[];
 
   for (const row of ungroupedRows) {
