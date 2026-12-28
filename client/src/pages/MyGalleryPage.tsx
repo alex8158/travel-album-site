@@ -1,5 +1,7 @@
 import { useState, useEffect, useRef, useCallback, useMemo, FormEvent } from 'react';
 import { formatTrashedReason } from '../trashReasons';
+import { comparePartner, describeLink, formatStage } from '../trashLinks';
+import TrashCompareViewer from '../components/TrashCompareViewer';
 import { useParams, Link } from 'react-router-dom';
 import Lightbox from '../components/Lightbox';
 import ImageEditor from '../components/ImageEditor';
@@ -114,6 +116,8 @@ export default function MyGalleryPage() {
   // Trash zone state
   const [trashedItems, setTrashedItems] = useState<TrashedItem[]>([]);
   // Restore protection ("我比较重视", trash-zone 需求 1): result line for restore / cancel
+  // trash-zone 需求 2: the trashed photo open in the comparison view
+  const [compareItem, setCompareItem] = useState<TrashedItem | null>(null);
   const [keepNotice, setKeepNotice] = useState<{ kind: 'ok' | 'warning' | 'error'; text: string } | null>(null);
 
   // Multi-select mode state
@@ -2057,53 +2061,106 @@ export default function MyGalleryPage() {
           <div
             style={{
               display: 'grid',
-              gridTemplateColumns: 'repeat(auto-fill, minmax(200px, 1fr))',
+              gridTemplateColumns: 'repeat(auto-fill, minmax(240px, 1fr))',
               gap: '12px',
             }}
           >
-            {trashedItems.map((item) => (
+            {trashedItems.map((item) => {
+              const partner = comparePartner(item, 'final');
+              const desc = describeLink(item);
+              const toneColor = desc?.tone === 'ok' ? '#2e7d32' : desc?.tone === 'warn' ? '#b45309' : '#555';
+              return (
               <div
                 key={item.id}
+                data-testid={`trash-item-${item.id}`}
                 style={{
                   borderRadius: '8px',
                   overflow: 'hidden',
                   border: '1px solid #f0c0c0',
                   background: '#fff5f5',
+                  display: 'flex',
+                  flexDirection: 'column',
                 }}
               >
-                <AuthorizedImage
-                  loading="lazy"
-                  src={item.thumbnailUrl}
-                  alt={item.originalFilename}
-                  style={{ width: '100%', aspectRatio: '1', objectFit: 'cover', display: 'block' }}
-                />
-                <div style={{ padding: '8px' }}>
+                <div style={{ display: 'flex', gap: '2px', position: 'relative' }}>
+                  <button
+                    onClick={() => setCompareItem(item)}
+                    aria-label={partner ? `对比 ${item.originalFilename} 和保留的照片` : `查看大图 ${item.originalFilename}`}
+                    style={{ flex: 1, padding: 0, border: 'none', background: 'none', cursor: 'zoom-in', position: 'relative' }}
+                  >
+                    <AuthorizedImage
+                      loading="lazy"
+                      src={item.thumbnailUrl}
+                      alt={item.originalFilename}
+                      style={{ width: '100%', aspectRatio: '1', objectFit: 'cover', display: 'block' }}
+                    />
+                    <span style={{ position: 'absolute', left: 4, top: 4, background: 'rgba(180,40,40,0.85)', color: '#fff', fontSize: '0.7rem', padding: '1px 6px', borderRadius: '8px' }}>已移走</span>
+                  </button>
+                  {partner && (
+                    <button
+                      onClick={() => setCompareItem(item)}
+                      data-testid={`trash-keeper-${item.id}`}
+                      aria-label={`对比 ${item.originalFilename} 和保留的 ${partner.originalFilename}`}
+                      style={{ flex: 1, padding: 0, border: 'none', background: 'none', cursor: 'zoom-in', position: 'relative' }}
+                    >
+                      <AuthorizedImage
+                        loading="lazy"
+                        src={partner.thumbnailUrl}
+                        alt={partner.originalFilename}
+                        style={{ width: '100%', aspectRatio: '1', objectFit: 'cover', display: 'block', opacity: partner.fileStatus && partner.fileStatus !== 'ok' ? 0.4 : 1 }}
+                      />
+                      <span style={{ position: 'absolute', left: 4, top: 4, background: 'rgba(46,125,50,0.85)', color: '#fff', fontSize: '0.7rem', padding: '1px 6px', borderRadius: '8px' }}>保留</span>
+                    </button>
+                  )}
+                  {item.fileStatus && item.fileStatus !== 'ok' && (
+                    <div data-testid={`trash-file-${item.id}`} style={{ position: 'absolute', left: 0, right: 0, bottom: 0, background: 'rgba(138,59,0,0.85)', color: '#fff', fontSize: '0.75rem', padding: '4px', textAlign: 'center' }}>
+                      {item.fileStatus === 'missing' ? '⚠ 这张照片的文件已缺失' : '⚠ 文件暂时无法读取'}
+                    </div>
+                  )}
+                </div>
+                <div style={{ padding: '8px', display: 'flex', flexDirection: 'column', gap: '4px', flex: 1 }}>
                   <div style={{ fontSize: '0.85rem', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
                     {item.originalFilename}
                   </div>
-                  <div style={{ fontSize: '0.75rem', color: '#e74c3c', marginTop: '4px' }}>
+                  <div style={{ fontSize: '0.75rem', color: '#e74c3c' }}>
                     原因: {formatTrashedReason(item.trashedReason)}
+                    {item.link?.stage ? `（${formatStage(item.link.stage)}）` : ''}
                   </div>
-                  <button
-                    onClick={() => handleRestore(item.id)}
-                    data-testid={`trash-restore-${item.id}`}
-                    style={{
-                      marginTop: '8px',
-                      background: 'none',
-                      border: '1px solid #ccc',
-                      borderRadius: '4px',
-                      padding: '2px 12px',
-                      cursor: 'pointer',
-                      width: '100%',
-                    }}
-                  >
-                    恢复（并标记为重视）
-                  </button>
+                  {desc && (
+                    <div data-testid={`trash-link-${item.id}`} data-state={item.link?.state} style={{ fontSize: '0.75rem', color: toneColor }}>
+                      {desc.text}
+                    </div>
+                  )}
+                  <div style={{ display: 'flex', gap: '6px', marginTop: 'auto', paddingTop: '4px' }}>
+                    <button
+                      onClick={() => setCompareItem(item)}
+                      data-testid={`trash-compare-${item.id}`}
+                      style={{ flex: 1, background: 'none', border: '1px solid #ccc', borderRadius: '4px', padding: '4px 6px', cursor: 'pointer', minHeight: '32px' }}
+                    >
+                      {partner ? '对比' : '查看大图'}
+                    </button>
+                    <button
+                      onClick={() => handleRestore(item.id)}
+                      data-testid={`trash-restore-${item.id}`}
+                      style={{ flex: 2, background: 'none', border: '1px solid #ccc', borderRadius: '4px', padding: '4px 6px', cursor: 'pointer', minHeight: '32px' }}
+                    >
+                      恢复（并标记为重视）
+                    </button>
+                  </div>
                 </div>
               </div>
-            ))}
+              );
+            })}
           </div>
         </section>
+      )}
+
+      {compareItem && (
+        <TrashCompareViewer
+          item={compareItem}
+          onClose={() => setCompareItem(null)}
+          onRestore={async (mediaId) => { await handleRestore(mediaId); setCompareItem(null); }}
+        />
       )}
 
       {/* Video Player Modal */}

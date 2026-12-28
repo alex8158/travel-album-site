@@ -95,8 +95,24 @@ export interface TrashedItem {
   fileSize: number;
   thumbnailUrl: string;
   trashedReason: string;
+  /** trash-zone 需求 2 (owner trash list) */
+  originalUrl?: string;
+  trashedReasons?: string[];
+  fileStatus?: FileStatus;
+  link?: TrashLink;
+  groupKey?: string;
 }
 
+export type FileStatus = 'ok' | 'missing' | 'unavailable';
+export interface TrashKeeper {
+  id: string; originalFilename: string; status: string; trashedReason: string | null;
+  thumbnailUrl: string; originalUrl: string; fileStatus?: FileStatus;
+}
+export interface TrashLink {
+  state: 'ok' | 'none' | 'not_applicable' | 'unknown' | 'keeper_trashed' | 'keeper_manually_removed' | 'keeper_deleted' | 'unresolved';
+  reason: string | null; stage: string | null; runId: string | null; createdAt: string | null;
+  direct: TrashKeeper | null; final: TrashKeeper | null; chain: string[];
+}
 export type AppendMode = 'idle' | 'uploading' | 'cancelled' | 'processing' | 'done';
 
 export default function GalleryPage() {
