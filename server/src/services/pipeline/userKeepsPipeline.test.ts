@@ -229,6 +229,8 @@ describe('pipeline with user restore protection', () => {
     m.unreadable = new Set(['scene1.jpg', 'dup.jpg']);
     await run();
     expect(statuses()).toMatchObject({ 'dup.jpg': 'trashed:scene_redundant', 'scene1.jpg': 'active' });
+    // kept in the album, but marked as a file problem (storage confirms it is gone), not shown as normal
+    expect((getDb().prepare('SELECT processing_error e FROM media_items WHERE id = ?').get(ids['scene1.jpg']) as { e: string }).e).toContain('[file:missing]');
   });
 
   it('file problems of protected photos: kept active and protected, marked missing / read_failed / storage_error; unprotected unchanged (B)', async () => {
