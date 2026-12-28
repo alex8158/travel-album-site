@@ -48,6 +48,7 @@
 
 import { getDb } from '../../database';
 import { NOT_USER_KEPT_SQL, loadUserKeptIds, logUserKeptOverride, overrideUserKeptTrash } from '../userKeeps';
+import { recordTrashLink } from '../trashLinks';
 import { getStorageProvider } from '../../storage/factory';
 import { resizeForAnalysis } from '../bedrockClient';
 import { writeDebugReport, type DebugReportGroupInput } from './debugReportWriter';
@@ -164,7 +165,8 @@ function applyDecisions(decisions: CurationDecision[]): void {
 
   const apply = db.transaction(() => {
     for (const d of trashed) {
-      stmt.run(d.reason, d.mediaId);
+      // trash-zone 需求 2 (record only): this stage names no kept photo → unknown
+      if (stmt.run(d.reason, d.mediaId).changes > 0) recordTrashLink(db, { removedId: d.mediaId, keeperId: null, reason: d.reason ?? 'scene_redundant', stage: 'ai_final_dedup' });
     }
   });
   apply();

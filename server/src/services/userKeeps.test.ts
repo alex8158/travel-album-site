@@ -314,6 +314,8 @@ describe('W6 hybrid dedup layer 3 (legacy)', () => {
     const r = await runLayer3([rowOf(a, 100), rowOf(b, 150), rowOf(c, 200)], [{ i: 0, j: 1 }, { i: 1, j: 2 }]);
     expect(r.removed).toEqual([b]);
     expect([row(a).status, row(b).status, row(c).status]).toEqual(['active', 'trashed', 'active']);
+    // trash-zone 需求 2: the removed photo points at the group's keeper (keepIndex), the protected ones have no relation
+    expect(getDb().prepare('SELECT removed_id, keeper_id, stage FROM media_trash_links WHERE trip_id = ?').all(tripId)).toEqual([{ removed_id: b, keeper_id: [a, b, c][r.groups[0].keepIndex], stage: 'hybrid_dedup' }]);
   });
 });
 

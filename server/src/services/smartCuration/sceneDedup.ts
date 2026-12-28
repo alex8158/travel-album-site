@@ -40,6 +40,7 @@
 
 import { getDb } from '../../database';
 import { NOT_USER_KEPT_SQL, loadUserKeptIds, logUserKeptOverride } from '../userKeeps';
+import { recordTrashLink, type TrashLinkStage } from '../trashLinks';
 import { getStorageProvider } from '../../storage/factory';
 import { resizeForAnalysis } from '../bedrockClient';
 import { computeHash, computePHash, hammingDistance } from '../dedupEngine';
@@ -113,6 +114,8 @@ export interface SeamReviewStats {
 }
 
 export interface SceneDedupOptions {
+  /** trash-zone 需求 2: recorded with each relation */
+  runId?: string | null;
   onProgress?: (
     stage: string,
     status: 'start' | 'progress' | 'complete',
@@ -288,10 +291,12 @@ function loadActiveCandidates(tripId: string): CurationCandidate[] {
   }));
 }
 
-function applyDecisions(decisions: CurationDecision[]): void {
+/** removed mediaId → the "sameAs" photo the AI named (null: it named none) and the pass */
+type SceneKeepers = Map<string, { keeperId: string | null; stage: TrashLinkStage }>;
+
+function applyDecisions(decisions: CurationDecision[], keepers?: SceneKeepers, runId?: string | null): void {
   const trashed = decisions.filter((d) => d.decision === 'trash');
   if (trashed.length === 0) return;
-
   const db = getDb();
   const stmt = db.prepare(
     `UPDATE media_items
@@ -302,12 +307,15 @@ function applyDecisions(decisions: CurationDecision[]): void {
 
   const apply = db.transaction(() => {
     for (const d of trashed) {
-      stmt.run(d.reason, d.mediaId);
+      // the trash and its relation in one transaction (record only, trash-zone 需求 2)
+      if (stmt.run(d.reason, d.mediaId).changes > 0) {
+        const k = keepers?.get(d.mediaId);
+        recordTrashLink(db, { removedId: d.mediaId, keeperId: k?.keeperId ?? null, reason: d.reason ?? 'scene_redundant', stage: k?.stage ?? 'scene_dedup', runId });
+      }
     }
   });
   apply();
 }
-
 // ---------------------------------------------------------------------------
 // Helpers
 // ---------------------------------------------------------------------------
@@ -964,6 +972,7 @@ export async function runSceneDedup(
   const candidates = loadActiveCandidates(tripId);
   const userKept = loadUserKeptIds(getDb(), tripId);
   const userKeptOverridden: string[] = [];
+  const sceneKeepers: SceneKeepers = new Map();
 
   if (candidates.length === 0) {
     if (vlmTracker) recordVLMSkippedStage(vlmTracker, 'sceneDedup');
@@ -1128,6 +1137,7 @@ export async function runSceneDedup(
         else if (!trash) sceneKeptIds.push(candidate.mediaId);
         if (trash && d) {
           const kept = d.sameAs != null ? part.indices[d.sameAs] : undefined;
+          sceneKeepers.set(candidate.mediaId, { keeperId: kept != null && batch[kept] ? batch[kept].mediaId : null, stage: 'scene_dedup' });
           console.log(
             `[sceneDedup] trash ${candidate.originalFilename} (score ${Math.round(candidate.sharpnessScore ?? 0)})` +
             (kept != null ? ` same scene as ${batch[kept].originalFilename} (score ${Math.round(batch[kept].sharpnessScore ?? 0)})` : '') +
@@ -1166,7 +1176,7 @@ export async function runSceneDedup(
     );
   }
 
-  applyDecisions(decisions);
+  applyDecisions(decisions, sceneKeepers, options?.runId);
   // Second pass across batch and split boundaries; a failure here keeps the first-pass result.
   const seamModes: string[] = [];
   let seamWindows: CurationCandidate[][] = [];
@@ -1224,6 +1234,7 @@ export async function runSceneDedup(
           if (a.trash) {
             const kept = survivors[members[a.sameAs!]];
             trashIds.add(c.mediaId);
+            sceneKeepers.set(c.mediaId, { keeperId: kept.mediaId, stage: 'scene_seam' });
             stats.trashed++;
             console.log(
               `[sceneDedup] seam trash ${c.originalFilename} (score ${score(c)}) same scene as ${kept.originalFilename} (score ${score(kept)})` +
@@ -1247,7 +1258,7 @@ export async function runSceneDedup(
       await Promise.allSettled(idx.map((w) => processWindow(w)));
       onProgress('sceneDedup', 'progress', `seam review ${Math.min(ws + SCENE_DEDUP_CONCURRENCY, windows.length)}/${windows.length}`);
     }
-    applyDecisions(decisions.filter((d) => trashIds.has(d.mediaId)));
+    applyDecisions(decisions.filter((d) => trashIds.has(d.mediaId)), sceneKeepers, options?.runId);
     // Protection sets: a photo trashed now is no longer a representative; a first-pass
     // unjudged photo that the seam review judged and kept becomes a representative.
     const unjudgedBefore = new Set(sceneUnjudgedIds);

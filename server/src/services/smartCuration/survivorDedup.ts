@@ -23,6 +23,7 @@ import { getDb } from '../../database';
 import { clearHighlightTierForPhotos } from '../highlightService';
 import { buildSceneGuard } from './sceneGuard';
 import { NOT_USER_KEPT_SQL, loadUserKeptIds, logUserKeptOverride } from '../userKeeps';
+import { recordTrashLink } from '../trashLinks';
 
 // --- Interfaces ---
 
@@ -136,6 +137,14 @@ export function clusterAndResolve(
   eligiblePairs: EligiblePair[],
   survivors: SurvivorPhoto[],
 ): string[] {
+  return clusterAndResolveWithKeepers(eligiblePairs, survivors).map((t) => t.trashedId);
+}
+
+/** Same decisions as clusterAndResolve, with each trashed photo's cluster keeper (trash-zone 需求 2, record only). */
+export function clusterAndResolveWithKeepers(
+  eligiblePairs: EligiblePair[],
+  survivors: SurvivorPhoto[],
+): Array<{ trashedId: string; keeperId: string }> {
   // Build clusters via Union-Find
   const uf = new UnionFind();
   for (const pair of eligiblePairs) {
@@ -145,7 +154,7 @@ export function clusterAndResolve(
   }
 
   const groups = uf.getGroups();
-  const trashedIds: string[] = [];
+  const trashedIds: Array<{ trashedId: string; keeperId: string }> = [];
 
   // Build a lookup map for fast access to survivors by mediaId
   const survivorMap = new Map<string, SurvivorPhoto>();
@@ -189,7 +198,7 @@ export function clusterAndResolve(
     // Trash everyone else
     for (const member of members) {
       if (member !== finalKeeperId) {
-        trashedIds.push(member);
+        trashedIds.push({ trashedId: member, keeperId: finalKeeperId });
       }
     }
   }
@@ -223,7 +232,7 @@ interface SurvivorRow {
  */
 export async function runSurvivorDedup(
   tripId: string,
-  options: { sceneKeptIds?: string[] } = {},
+  options: { sceneKeptIds?: string[]; runId?: string | null } = {},
 ): Promise<SurvivorDedupResult> {
   try {
     const db = getDb();
@@ -277,7 +286,9 @@ export async function runSurvivorDedup(
     // 6. Cluster and resolve. Scene guard: photos sceneDedup kept as scene
     //    representatives are never trashed here (their scene would lose its last photo).
     const sceneGuard = buildSceneGuard(options.sceneKeptIds);
-    const resolved = clusterAndResolve(eligiblePairs, survivors);
+    const resolvedWithKeepers = clusterAndResolveWithKeepers(eligiblePairs, survivors);
+    const keeperOf = new Map(resolvedWithKeepers.map((t) => [t.trashedId, t.keeperId]));
+    const resolved = resolvedWithKeepers.map((t) => t.trashedId);
     // Photos the user restored are never trashed (trash-zone 需求 1).
     const userKept = loadUserKeptIds(db, tripId);
     logUserKeptOverride('survivor_dedup', tripId, userKept.size, resolved.filter((id) => userKept.has(id)));
@@ -306,7 +317,12 @@ export async function runSurvivorDedup(
 
     let actualTrashed = 0;
     for (const id of trashedIds) {
-      const info = trashStmt.run(id);
+      // the trash and its relation (the cluster keeper) in one transaction
+      const info = db.transaction(() => {
+        const r = trashStmt.run(id);
+        if (r.changes > 0) recordTrashLink(db, { removedId: id, keeperId: keeperOf.get(id) ?? null, reason: 'global_similarity_after_vlm', stage: 'survivor_dedup', runId: options.runId });
+        return r;
+      })();
       if (info.changes > 0) actualTrashed++;
     }
 

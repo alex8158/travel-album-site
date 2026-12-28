@@ -2,6 +2,7 @@ import sharp from 'sharp';
 import fs from 'fs';
 import { getDb } from '../database';
 import { NOT_USER_KEPT_SQL } from './userKeeps';
+import { recordTrashLink } from './trashLinks';
 import type { MediaItem, QualityScore } from '../types';
 import { MediaItemRow, rowToMediaItem as baseRowToMediaItem } from '../helpers/mediaItemRow';
 import { computeBlurScore } from './blurDetector';
@@ -338,11 +339,17 @@ export async function selectBest(groupId: string): Promise<MediaItem> {
     'UPDATE duplicate_groups SET default_image_id = ? WHERE id = ?'
   ).run(bestItem.id, groupId);
 
-  // Trash all non-best images in the group
-  db.prepare(
-    // a photo the user restored is not trashed (trash-zone 需求 1)
-    `UPDATE media_items SET status = 'trashed', trashed_reason = 'duplicate' WHERE duplicate_group_id = ? AND id != ? AND ${NOT_USER_KEPT_SQL}`
-  ).run(groupId, bestItem.id);
+  // Trash all non-best images in the group, with each one's relation to the best image
+  db.transaction(() => {
+    const before = new Set((db.prepare("SELECT id FROM media_items WHERE duplicate_group_id = ? AND status = 'trashed'").all(groupId) as Array<{ id: string }>).map((r) => r.id));
+    db.prepare(
+      // a photo the user restored is not trashed (trash-zone 需求 1)
+      `UPDATE media_items SET status = 'trashed', trashed_reason = 'duplicate' WHERE duplicate_group_id = ? AND id != ? AND ${NOT_USER_KEPT_SQL}`
+    ).run(groupId, bestItem.id);
+    for (const r of db.prepare("SELECT id FROM media_items WHERE duplicate_group_id = ? AND id != ? AND status = 'trashed' AND trashed_reason = 'duplicate'").all(groupId, bestItem.id) as Array<{ id: string }>) {
+      if (!before.has(r.id)) recordTrashLink(db, { removedId: r.id, keeperId: bestItem.id, reason: 'duplicate', stage: 'quality_selector' });
+    }
+  })();
 
   return bestItem;
 }

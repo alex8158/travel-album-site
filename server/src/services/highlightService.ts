@@ -78,6 +78,8 @@ export interface HighlightServiceOptions {
    * so every scene keeps a photo. Absent for a stand-alone evaluation.
    */
   sceneKeptIds?: string[];
+  /** trash-zone 需求 2: recorded with each relation */
+  runId?: string | null;
 }
 
 // ---------------------------------------------------------------------------
@@ -1029,6 +1031,7 @@ export function clearHighlightTierForPhotos(photoIds: string[]): void {
 import { getStorageProvider } from '../storage/factory';
 import { runTierSelection } from './highlightTierSelector';
 import { NOT_USER_KEPT_SQL, loadUserKeptIds, logUserKeptOverride } from './userKeeps';
+import { recordTrashLink } from './trashLinks';
 
 /**
  * 显式的 service 层错误，包含 `code` 字段供 API 层映射 HTTP 状态码：
@@ -1379,7 +1382,12 @@ export async function runHighlightEvaluation(
               sceneGuardSkipped++;
               continue;
             }
-            const info = trashStmt.run(memberId);
+            // the trash and its relation (the group's best photo) in one transaction
+            const info = db.transaction(() => {
+              const r = trashStmt.run(memberId);
+              if (r.changes > 0) recordTrashLink(db, { removedId: memberId, keeperId: sg.bestId ?? null, reason: 'duplicate', stage: 'highlight_similar_group', runId: options.runId });
+              return r;
+            })();
             if (info.changes > 0) {
               similarGroupTrashedCount++;
               similarGroupTrashedIds.push(memberId);
@@ -1426,6 +1434,7 @@ export async function runHighlightEvaluation(
     try {
       const { runSurvivorDedup } = await import('./smartCuration/survivorDedup');
       const dedupResult = await runSurvivorDedup(tripId, {
+        runId: options.runId,
         sceneKeptIds: [...(options.sceneKeptIds ?? []), ...lastOfGroupIds],
       });
       globalSimilarityAfterVlmDeletedCount = dedupResult.globalSimilarityAfterVlmDeletedCount;

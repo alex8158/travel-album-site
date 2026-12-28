@@ -965,6 +965,44 @@ function initTables(db: Database.Database): void {
     CREATE INDEX IF NOT EXISTS idx_media_user_keeps_trip ON media_user_keeps(trip_id);
   `);
 
+  // Migration: dedup relation of trashed photos (trash-zone 需求 2, round 57). One row per photo
+  // an automatic dedup step trashed: the photo it was trashed against as reported by that step
+  // (keeper_recorded = 1), or "the step gave none" (keeper_recorded = 0, keeper_id NULL). It is a
+  // record of what happened, never an input to a dedup decision (services/trashLinks.ts).
+  // Additive only; older code ignores the table.
+  db.exec(`
+    CREATE TABLE IF NOT EXISTS media_trash_links (
+      removed_id TEXT PRIMARY KEY REFERENCES media_items(id) ON DELETE CASCADE,
+      trip_id TEXT NOT NULL REFERENCES trips(id) ON DELETE CASCADE,
+      keeper_id TEXT REFERENCES media_items(id) ON DELETE SET NULL,
+      keeper_recorded INTEGER NOT NULL CHECK (keeper_recorded IN (0, 1)),
+      reason TEXT NOT NULL,
+      stage TEXT NOT NULL,
+      run_id TEXT,
+      created_at TEXT NOT NULL,
+      CHECK (keeper_id IS NULL OR keeper_id <> removed_id),
+      CHECK (keeper_recorded = 1 OR keeper_id IS NULL)
+    );
+    CREATE INDEX IF NOT EXISTS idx_media_trash_links_trip ON media_trash_links(trip_id);
+    CREATE INDEX IF NOT EXISTS idx_media_trash_links_keeper ON media_trash_links(keeper_id);
+    CREATE TRIGGER IF NOT EXISTS media_trash_links_same_trip_insert
+    BEFORE INSERT ON media_trash_links
+    BEGIN
+      SELECT RAISE(ABORT, 'media_trash_links: removed photo not in this trip')
+        WHERE (SELECT trip_id FROM media_items WHERE id = NEW.removed_id) IS NOT NEW.trip_id;
+      SELECT RAISE(ABORT, 'media_trash_links: kept photo not in this trip')
+        WHERE NEW.keeper_id IS NOT NULL AND (SELECT trip_id FROM media_items WHERE id = NEW.keeper_id) IS NOT NEW.trip_id;
+    END;
+    CREATE TRIGGER IF NOT EXISTS media_trash_links_same_trip_update
+    BEFORE UPDATE ON media_trash_links
+    BEGIN
+      SELECT RAISE(ABORT, 'media_trash_links: removed photo not in this trip')
+        WHERE (SELECT trip_id FROM media_items WHERE id = NEW.removed_id) IS NOT NEW.trip_id;
+      SELECT RAISE(ABORT, 'media_trash_links: kept photo not in this trip')
+        WHERE NEW.keeper_id IS NOT NULL AND (SELECT trip_id FROM media_items WHERE id = NEW.keeper_id) IS NOT NEW.trip_id;
+    END;
+  `);
+
   // Cleanup zombie processing jobs (running/queued) left from previous server instance
   try {
     const now = new Date().toISOString();

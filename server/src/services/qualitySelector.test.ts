@@ -137,6 +137,7 @@ describe('selectBest', () => {
     testDb.pragma('foreign_keys = ON');
     testDb.exec(`
       CREATE TABLE media_user_keeps (media_id TEXT PRIMARY KEY, trip_id TEXT NOT NULL, kept_by TEXT NOT NULL, source TEXT NOT NULL, prev_reason TEXT, created_at TEXT NOT NULL);
+      CREATE TABLE media_trash_links (removed_id TEXT PRIMARY KEY, trip_id TEXT NOT NULL, keeper_id TEXT, keeper_recorded INTEGER NOT NULL, reason TEXT NOT NULL, stage TEXT NOT NULL, run_id TEXT, created_at TEXT NOT NULL);
       CREATE TABLE trips (
         id TEXT PRIMARY KEY,
         title TEXT NOT NULL,
@@ -301,6 +302,8 @@ describe('selectBest', () => {
     expect(best.id).toBe('img-large');
     const st = (id: string) => (testDb.prepare('SELECT status FROM media_items WHERE id = ?').get(id) as any).status;
     expect(['img-small', 'img-mid', 'img-tiny', 'img-large'].map(st)).toEqual(['active', 'active', 'trashed', 'active']);
+    // trash-zone 需求 2: the trashed member points at the best image
+    expect(testDb.prepare('SELECT removed_id, keeper_id, keeper_recorded, stage FROM media_trash_links').all()).toEqual([{ removed_id: 'img-tiny', keeper_id: 'img-large', keeper_recorded: 1, stage: 'quality_selector' }]);
   });
 
   it('should not trash the only image in a single-member group', async () => {
@@ -326,6 +329,7 @@ describe('getTrashedDuplicateCount', () => {
     testDb.pragma('foreign_keys = ON');
     testDb.exec(`
       CREATE TABLE media_user_keeps (media_id TEXT PRIMARY KEY, trip_id TEXT NOT NULL, kept_by TEXT NOT NULL, source TEXT NOT NULL, prev_reason TEXT, created_at TEXT NOT NULL);
+      CREATE TABLE media_trash_links (removed_id TEXT PRIMARY KEY, trip_id TEXT NOT NULL, keeper_id TEXT, keeper_recorded INTEGER NOT NULL, reason TEXT NOT NULL, stage TEXT NOT NULL, run_id TEXT, created_at TEXT NOT NULL);
       CREATE TABLE trips (
         id TEXT PRIMARY KEY,
         title TEXT NOT NULL,
@@ -424,6 +428,7 @@ describe('processTrip', () => {
     testDb.pragma('foreign_keys = ON');
     testDb.exec(`
       CREATE TABLE media_user_keeps (media_id TEXT PRIMARY KEY, trip_id TEXT NOT NULL, kept_by TEXT NOT NULL, source TEXT NOT NULL, prev_reason TEXT, created_at TEXT NOT NULL);
+      CREATE TABLE media_trash_links (removed_id TEXT PRIMARY KEY, trip_id TEXT NOT NULL, keeper_id TEXT, keeper_recorded INTEGER NOT NULL, reason TEXT NOT NULL, stage TEXT NOT NULL, run_id TEXT, created_at TEXT NOT NULL);
       CREATE TABLE trips (
         id TEXT PRIMARY KEY,
         title TEXT NOT NULL,

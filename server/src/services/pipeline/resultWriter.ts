@@ -3,6 +3,7 @@ import { getDb } from '../../database';
 import type { PerImageFinalDecision } from './types';
 import { readCategoryState, resolveWrittenCategory, setCategorySource } from '../categorySource';
 import { IS_USER_KEPT_SQL } from '../userKeeps';
+import { recordTrashLink, type TrashLinkStage } from '../trashLinks';
 
 export interface WriteResult {
   updatedCount: number;
@@ -20,6 +21,9 @@ export interface WriteResult {
 export function writeDecisions(
   tripId: string,
   decisions: PerImageFinalDecision[],
+  /** trash-zone 需求 2: the photo each dedup-trashed photo was trashed against, as reported by the stage */
+  links?: ReadonlyMap<string, { keeperId: string | null; reason: string; stage: TrashLinkStage }>,
+  runId?: string | null,
 ): WriteResult {
   if (decisions.length === 0) {
     return { updatedCount: 0, skippedCount: 0 };
@@ -72,16 +76,23 @@ export function writeDecisions(
       const state = readCategoryState(db, d.mediaId);
       const producedSource = d.categorySource === 'python' ? 'clip' : d.categorySource === 'rekognition' ? 'rekognition' : null;
       const written = resolveWrittenCategory(state, d.finalCategory, producedSource);
-      const result = updateMediaStmt.run(
-        d.finalBlurStatus,
-        d.sharpnessScore,
-        written.category,
-        d.finalStatus,
-        trashedReason,
-        d.processingError,
-        d.mediaId,
-        tripId,
-      );
+      const link = d.finalStatus === 'trashed' ? links?.get(d.mediaId) : undefined;
+      // the status write and its relation in one transaction (the relation is only stored when
+      // the photo really ends up in the trash; a protected photo stays active)
+      const result = db.transaction(() => {
+        const r = updateMediaStmt.run(
+          d.finalBlurStatus,
+          d.sharpnessScore,
+          written.category,
+          d.finalStatus,
+          trashedReason,
+          d.processingError,
+          d.mediaId,
+          tripId,
+        );
+        if (r.changes > 0 && link) recordTrashLink(db, { removedId: d.mediaId, ...link, runId });
+        return r;
+      })();
 
       if (result.changes === 0) {
         // Row not found or trip mismatch — skip tag update

@@ -8,7 +8,8 @@ import { getStorageProvider } from '../storage/factory';
 import { clearHighlightTierForPhotos } from '../services/highlightService';
 import { setManualCategory, type RealCategory } from '../services/categorySource';
 import { addUserKeep, removeUserKeep } from '../services/userKeeps';
-import { checkFileStatus } from '../helpers/fileStatus';
+import { checkFileStatus, checkFileStatuses } from '../helpers/fileStatus';
+import { deleteTrashLinks, resolveTrashLinks } from '../services/trashLinks';
 
 const router = Router();
 
@@ -77,6 +78,7 @@ router.put('/trips/:id/media/trash', authMiddleware, requireAuth, (req: Request,
           changes++;
           takenOver++;
           removeUserKeep(db, mediaId);
+          deleteTrashLinks(db, [mediaId]); // the user's own decision now, not a dedup result
         }
       }
       if (takenOver > 0) console.log(`[userKeeps] tripId=${tripId} manual trash took over ${takenOver} photo(s) an automatic step had just trashed userId=${req.user!.userId}`);
@@ -97,7 +99,7 @@ router.put('/trips/:id/media/trash', authMiddleware, requireAuth, (req: Request,
 
 // GET /api/trips/:id/trash — Return all trashed media items for a trip (owner or admin only; the trash zone
 // of a public trip is not public)
-router.get('/trips/:id/trash', authMiddleware, requireAuth, (req: Request, res: Response, next: NextFunction) => {
+router.get('/trips/:id/trash', authMiddleware, requireAuth, async (req: Request, res: Response, next: NextFunction) => {
   try {
     const db = getDb();
     const tripId = req.params.id;
@@ -110,13 +112,34 @@ router.get('/trips/:id/trash', authMiddleware, requireAuth, (req: Request, res: 
     }
 
     const rows = db.prepare(
-      "SELECT * FROM media_items WHERE trip_id = ? AND status = 'trashed'"
+      "SELECT * FROM media_items WHERE trip_id = ? AND status = 'trashed' ORDER BY created_at, id"
     ).all(tripId) as MediaItemRow[];
 
-    const items = rows.map((row) => ({
-      ...rowToMediaItem(row),
-      thumbnailUrl: `/api/media/${row.id}/thumbnail`,
-    }));
+    // trash-zone 需求 2: the kept photo each dedup-trashed photo was trashed against (as recorded),
+    // the photo still in the album at the end of the chain, and whether the files are there.
+    const links = resolveTrashLinks(db, tripId as string, rows);
+    const filePaths = new Map<string, string | null>();
+    const pathOf = db.prepare('SELECT file_path FROM media_items WHERE id = ?');
+    for (const row of rows) filePaths.set(row.id, row.file_path);
+    for (const l of links.values()) for (const k of [l.direct, l.final]) if (k && !filePaths.has(k.id)) filePaths.set(k.id, (pathOf.get(k.id) as { file_path: string } | undefined)?.file_path ?? null);
+    const files = await checkFileStatuses(getStorageProvider(), [...filePaths].map(([id, filePath]) => ({ id, filePath })));
+    const items = rows.map((row) => {
+      const link = links.get(row.id)!;
+      for (const k of [link.direct, link.final]) if (k) k.fileStatus = files.get(k.id);
+      return {
+        ...rowToMediaItem(row),
+        thumbnailUrl: `/api/media/${row.id}/thumbnail`,
+        originalUrl: `/api/media/${row.id}/original`,
+        trashedReasons: (row.trashed_reason ?? '').split(',').map((c) => c.trim()).filter(Boolean),
+        fileStatus: files.get(row.id),
+        link,
+        // photos trashed against the same kept photo are listed together
+        groupKey: link.final?.id ?? link.direct?.id ?? row.id,
+      };
+    });
+    const firstOfGroup = new Map<string, number>();
+    items.forEach((it, i) => { if (!firstOfGroup.has(it.groupKey)) firstOfGroup.set(it.groupKey, i); });
+    items.sort((a, b) => (firstOfGroup.get(a.groupKey)! - firstOfGroup.get(b.groupKey)!) || 0);
 
     return res.json(items);
   } catch (err) {
@@ -145,9 +168,12 @@ router.delete('/trips/:id/trash', authMiddleware, requireAuth, async (req: Reque
 
     for (const row of rows) {
       await deleteFilesFromStorage(row);
-      db.prepare(
-        "UPDATE media_items SET status = 'deleted' WHERE id = ?"
-      ).run(row.id);
+      db.transaction(() => {
+        db.prepare(
+          "UPDATE media_items SET status = 'deleted' WHERE id = ?"
+        ).run(row.id);
+        deleteTrashLinks(db, [row.id]); // photos that were kept against it show "permanently deleted"
+      })();
     }
 
     return res.json({ deletedCount: rows.length });
@@ -195,10 +221,13 @@ router.put('/media/:id/restore', authMiddleware, requireAuth, async (req: Reques
       if (now?.status === 'trashed') {
         db.prepare("UPDATE media_items SET status = 'active', trashed_reason = NULL WHERE id = ? AND status = 'trashed'").run(row.id);
         addUserKeep(db, keep);
+        // its own relation ends; photos that were trashed against it keep theirs (it is now their final kept photo)
+        deleteTrashLinks(db, [row.id]);
         return 'restored';
       }
       if (now?.status === 'active') {
         addUserKeep(db, keep);
+        deleteTrashLinks(db, [row.id]);
         return 'already_active';
       }
       return 'refused';
@@ -353,10 +382,12 @@ router.delete('/media/:id', authMiddleware, requireAuth, async (req: Request, re
     }
 
     await deleteFilesFromStorage(row);
-
-    db.prepare(
-      "UPDATE media_items SET status = 'deleted' WHERE id = ?"
-    ).run(mediaId);
+    db.transaction(() => {
+      db.prepare(
+        "UPDATE media_items SET status = 'deleted' WHERE id = ?"
+      ).run(mediaId);
+      deleteTrashLinks(db, [row.id]);
+    })();
 
     return res.json({ success: true });
   } catch (err) {

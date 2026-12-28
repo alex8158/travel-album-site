@@ -24,6 +24,8 @@ export interface BlurAssessment {
 }
 
 export interface DedupAssessment {
+  /** trash-zone 需求 2: removed mediaId → the group's kept mediaId (from groups.keepIndex; record only) */
+  keeperOf?: Record<string, string>;
   confirmedPairs: Array<{ i: number; j: number }>;
   groups: Array<{ indices: number[]; keepIndex: number }>;
   kept: string[];

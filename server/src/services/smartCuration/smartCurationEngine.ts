@@ -33,6 +33,7 @@
 
 import { getDb } from '../../database';
 import { NOT_USER_KEPT_SQL, loadUserKeptIds, logUserKeptOverride, overrideUserKeptTrash } from '../userKeeps';
+import { recordTrashLink } from '../trashLinks';
 import { groupBySimilarity } from './similarityGrouper';
 import {
   selectBestByQuality,
@@ -216,9 +217,15 @@ function applyDecisions(decisions: CurationDecision[]): void {
       WHERE id = ? AND ${NOT_USER_KEPT_SQL}`
   );
 
+  // trash-zone 需求 2 (record only): a group with exactly one kept photo names it; otherwise unknown
+  const keptByGroup = new Map<string, string[]>();
+  for (const d of decisions) if (d.decision === 'keep') keptByGroup.set(d.groupId, [...(keptByGroup.get(d.groupId) ?? []), d.mediaId]);
   const apply = db.transaction(() => {
     for (const d of trashed) {
-      stmt.run(d.reason, d.mediaId);
+      if (stmt.run(d.reason, d.mediaId).changes > 0) {
+        const kept = keptByGroup.get(d.groupId) ?? [];
+        recordTrashLink(db, { removedId: d.mediaId, keeperId: kept.length === 1 ? kept[0] : null, reason: d.reason ?? 'near_duplicate_worse', stage: 'smart_curation' });
+      }
     }
   });
   apply();

@@ -17,6 +17,8 @@ const m = vi.hoisted(() => ({
   duringDedup: null as null | (() => void),
   unreadable: new Set<string>(),
   existsMode: {} as Record<string, 'yes' | 'no' | 'throw'>,
+  /** global similarity clusters by file name: [selected or null, trashed[]] */
+  global: [] as Array<[string | null, string[]]>,
 }));
 
 vi.mock('../../storage/factory', () => ({
@@ -85,6 +87,18 @@ vi.mock('../smartCuration/vlmClient', async (orig) => ({
     return { text: JSON.stringify({ results, decisions }), provider: 'mock', model: 'm', usage: { inputTokens: 1, outputTokens: 1 } };
   }),
 }));
+vi.mock('../smartCuration/globalSimilarity', async (orig) => ({
+  ...(await orig<typeof import('../smartCuration/globalSimilarity')>()),
+  runGlobalSimilarity: vi.fn(async (tripId: string) => {
+    const { getDb: db } = await import('../../database');
+    const idOf = (name: string) => (db().prepare('SELECT id FROM media_items WHERE trip_id = ? AND original_filename = ?').get(tripId, name) as { id: string }).id;
+    const clusters = m.global.map(([sel, trashed], i) => ({
+      clusterId: `c${i}`, selectedMediaId: sel ? idOf(sel) : null, trashedMediaIds: trashed.map(idOf), keepReasons: [], trashReasons: [],
+      selectorSource: sel ? 'local_quality' : 'fallback_keep_all', confidence: 1, maxSimilarity: 0.95, pairEvidence: [], warnings: [],
+    }));
+    return { clusters, totalPairsFound: 0, embeddingsUsed: true, vlmCallsMade: 0, vlmCallsFailed: 0, localQualityResolved: clusters.length, vlmResolved: 0, fallbackKeptAll: 0 };
+  }),
+}));
 vi.mock('../mlQualityService', async (orig) => ({ ...(await orig<typeof import('../mlQualityService')>()), isMLServiceAvailable: async () => false }));
 vi.mock('../dedupEngine', async (orig) => ({
   ...(await orig<typeof import('../dedupEngine')>()),
@@ -150,6 +164,7 @@ describe('pipeline with user restore protection', () => {
     m.duringDedup = null;
     m.unreadable = new Set();
     m.existsMode = {};
+    m.global = [];
     process.env.AI_REFINEMENT_ENABLED = 'false';
     setup();
   });
@@ -271,5 +286,58 @@ describe('pipeline with user restore protection', () => {
       expect(listed()).toContain(ids['dup.jpg']);
       expect(getDb().prepare('SELECT duplicate_group_id g FROM media_items WHERE id = ?').get(ids['dup.jpg'])).toEqual({ g });
     }
+  });
+
+  describe('dedup relations (trash-zone 需求 2): recorded from the stages, decisions unchanged', () => {
+    const links = () => Object.fromEntries((getDb().prepare('SELECT removed_id, keeper_id, keeper_recorded, stage, run_id FROM media_trash_links WHERE trip_id = ?').all(trip) as any[])
+      .map((r) => [NAMES.find((n) => ids[n] === r.removed_id), { keeper: r.keeper_id ? NAMES.find((n) => ids[n] === r.keeper_id) : null, recorded: r.keeper_recorded, stage: r.stage, run: r.run_id }]));
+
+    it('B run: local dedup → group keeper, scene dedup → sameAs, global similarity → selected photo or unknown; quality trashes none; one run id', async () => {
+      m.global = [['a.jpg', ['b.jpg']]];
+      await run();
+      expect(statuses()).toEqual({ ...B, 'b.jpg': 'trashed:global_similarity' });
+      const l = links();
+      expect(Object.keys(l).sort()).toEqual(['b.jpg', 'dup.jpg', 'scene1.jpg']);
+      expect(l['dup.jpg']).toMatchObject({ keeper: 'keeper.jpg', recorded: 1, stage: 'local_dedup' });
+      expect(l['scene1.jpg']).toMatchObject({ keeper: 'scene0.jpg', recorded: 1, stage: 'scene_dedup' });
+      expect(l['b.jpg']).toMatchObject({ keeper: 'a.jpg', recorded: 1, stage: 'global_similarity' });
+      expect(new Set(Object.values(l).map((x: any) => x.run)).size).toBe(1);
+    });
+
+    it('a global cluster the stage resolved without a selected photo → unknown, not guessed', async () => {
+      m.global = [[null, ['b.jpg']]];
+      await run();
+      expect(links()['b.jpg']).toMatchObject({ keeper: null, recorded: 0, stage: 'global_similarity' });
+    });
+
+    it('reprocessing re-judges reopened photos: relations are replaced with the new run id; a restored photo has none', async () => {
+      await run();
+      const first = links();
+      restore('scene1.jpg');
+      getDb().prepare('DELETE FROM media_trash_links WHERE removed_id = ?').run(ids['scene1.jpg']); // what the restore route does
+      await run();
+      const second = links();
+      expect(Object.keys(second).sort()).toEqual(['dup.jpg']);
+      expect(second['dup.jpg'].keeper).toBe('keeper.jpg');
+      expect(second['dup.jpg'].run).not.toBe(first['dup.jpg'].run);
+    });
+
+    it('an unreadable reopened photo goes back to the trash with its old relation (W5)', async () => {
+      await run();
+      const before = links()['dup.jpg'];
+      m.unreadable = new Set(['dup.jpg']);
+      await run();
+      expect(statuses()['dup.jpg']).toBe('trashed:duplicate');
+      expect(links()['dup.jpg']).toEqual(before);
+    });
+
+    it('the relations change no decision: statuses with and without relation writes are equal (run twice, compare)', async () => {
+      await run();
+      const a = statuses();
+      getDb().prepare('DELETE FROM media_trash_links WHERE trip_id = ?').run(trip);
+      await run();
+      expect(statuses()).toEqual(a);
+      expect(a).toEqual(B);
+    });
   });
 });

@@ -13,6 +13,7 @@ import crypto from 'crypto';
 import fs from 'fs';
 import { getDb } from '../database';
 import { NOT_USER_KEPT_SQL, isUserKept } from './userKeeps';
+import { recordTrashLink } from './trashLinks';
 import { getStorageProvider } from '../storage/factory';
 import { TempPathCache } from '../helpers/tempPathCache';
 import {
@@ -539,9 +540,12 @@ export async function runLayer3(
         ).run(newReason, row.id);
       } else {
         // Active → trash with reason 'duplicate'
-        db.prepare(
-          `UPDATE media_items SET status = 'trashed', trashed_reason = 'duplicate' WHERE id = ? AND ${NOT_USER_KEPT_SQL}`
-        ).run(row.id);
+        db.transaction(() => {
+          const r = db.prepare(
+            `UPDATE media_items SET status = 'trashed', trashed_reason = 'duplicate' WHERE id = ? AND ${NOT_USER_KEPT_SQL}`
+          ).run(row.id);
+          if (r.changes > 0) recordTrashLink(db, { removedId: row.id, keeperId: rows[keepIndex].id, reason: 'duplicate', stage: 'hybrid_dedup' });
+        })();
       }
     }
   }

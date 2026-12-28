@@ -55,6 +55,8 @@ import type { MediaItemRow } from '../../helpers/mediaItemRow';
 import { NEW_COMPILED_VERSION_SQL } from '../../helpers/compiledThumbnail';
 import { NOT_USER_KEPT_SQL, loadUserKeptIds, logUserKeptOverride } from '../userKeeps';
 import { checkFileStatus } from '../../helpers/fileStatus';
+import { snapshotTrashLinks, restoreTrashLink, type TrashLinkStage } from '../trashLinks';
+import { randomUUID } from 'crypto';
 
 // ---------------------------------------------------------------------------
 // DB row type for collectInputs query
@@ -98,6 +100,7 @@ export function reopenAutoTrashedImages(db: Database.Database, tripId: string): 
       WHERE trip_id = ? AND media_type = 'image' AND status = 'trashed' AND trashed_reason IS NOT NULL`
   ).all(tripId) as Array<{ id: string; trashed_reason: string }>;
   const reopened = new Map<string, string>();
+  const dropLink = db.prepare('DELETE FROM media_trash_links WHERE removed_id = ?');
   const stmt = db.prepare(
     `UPDATE media_items SET status = 'active', trashed_reason = NULL WHERE id = ? AND status = 'trashed'`
   );
@@ -105,7 +108,10 @@ export function reopenAutoTrashedImages(db: Database.Database, tripId: string): 
     for (const r of rows) {
       const codes = r.trashed_reason.split(',').map((c) => c.trim());
       if (codes.some((c) => USER_TRASH_REASONS.includes(c))) continue;
-      if (stmt.run(r.id).changes > 0) reopened.set(r.id, r.trashed_reason);
+      if (stmt.run(r.id).changes > 0) {
+        reopened.set(r.id, r.trashed_reason);
+        dropLink.run(r.id); // re-judged by this run; a new relation is written if it is trashed again
+      }
     }
   })();
   return reopened;
@@ -508,7 +514,16 @@ async function runDedupStage(
     }
   }
 
-  return assessDedup(rows, tempCache);
+  const assessment = await assessDedup(rows, tempCache);
+  // record only (trash-zone 需求 2): each removed photo's group keeper, from the groups the
+  // assessment itself returned; the decisions are not touched
+  const keeperOf: Record<string, string> = {};
+  for (const g of assessment.groups ?? []) {
+    const keeper = rows[g.keepIndex];
+    if (!keeper) continue;
+    for (const i of g.indices) if (i !== g.keepIndex && rows[i]) keeperOf[rows[i].id] = keeper.id;
+  }
+  return { ...assessment, keeperOf };
 }
 
 
@@ -535,6 +550,8 @@ export async function runTripProcessingPipeline(
   const vlmCallStats = createVLMCallStatsTracker();
   let reopened = new Map<string, string>();
   let userKeptIds = new Set<string>();
+  const runId = randomUUID(); // trash-zone 需求 2: which run wrote a relation
+  let savedLinks = new Map<string, import('../trashLinks').TrashLinkRow>();
 
   try {
     const pipelineStart = Date.now();
@@ -552,6 +569,7 @@ export async function runTripProcessingPipeline(
     onProgress('collectInputs', 'start');
     let t0 = Date.now();
     try {
+      savedLinks = snapshotTrashLinks(db, tripId);
       reopened = reopenAutoTrashedImages(db, tripId);
       if (reopened.size > 0) {
         console.log(`[pipeline] reopen: ${reopened.size} auto-trashed images moved back to active for re-evaluation (manual trash kept)`);
@@ -593,6 +611,7 @@ export async function runTripProcessingPipeline(
         for (const c of unreadable) {
           // a protected photo is not put back (database guard); it keeps its file-problem mark
           if (back.run(reopened.get(c.mediaId)!, c.mediaId).changes === 0) markFile.run(c.processingErrors.join('; '), c.mediaId);
+          else if (savedLinks.has(c.mediaId)) restoreTrashLink(db, savedLinks.get(c.mediaId)!); // back with its old relation
         }
         contexts = contexts.filter((c) => !(unreadable.includes(c)));
         contexts.forEach((c, i) => { c.index = i; });
@@ -687,6 +706,7 @@ export async function runTripProcessingPipeline(
     // severe overexposure, or hash duplicate. Then run global similarity
     // BEFORE the final reducer so its results feed into the single reduce pass.
     let globalSimilarityAssessment: GlobalSimilarityAssessment | null = null;
+    const globalKeeperOf = new Map<string, string | null>();
     onProgress('globalSimilarity', 'start');
     t0 = Date.now();
     try {
@@ -718,6 +738,8 @@ export async function runTripProcessingPipeline(
         for (const cluster of globalResult.clusters) {
           for (const mediaId of cluster.trashedMediaIds) {
             trashedByGlobalSimilarity.push(mediaId);
+            // record only: the cluster's selected photo (null = the stage selected none)
+            globalKeeperOf.set(mediaId, cluster.selectedMediaId && cluster.selectedMediaId !== mediaId ? cluster.selectedMediaId : null);
           }
         }
 
@@ -779,7 +801,17 @@ export async function runTripProcessingPipeline(
     onProgress('write', 'start');
     t0 = Date.now();
     try {
-      const writeResult = writeDecisions(tripId, decisions);
+      // relations of the dedup-trashed photos, as the stages reported them (trash-zone 需求 2)
+      const links = new Map<string, { keeperId: string | null; reason: string; stage: TrashLinkStage }>();
+      for (const d of decisions) {
+        if (d.finalStatus !== 'trashed') continue;
+        if (d.trashedReasons.includes('duplicate')) {
+          links.set(d.mediaId, { keeperId: dedupAssessment?.keeperOf?.[d.mediaId] ?? null, reason: 'duplicate', stage: 'local_dedup' });
+        } else if (d.trashedReasons.includes('global_similarity')) {
+          links.set(d.mediaId, { keeperId: globalKeeperOf.get(d.mediaId) ?? null, reason: 'global_similarity', stage: 'global_similarity' });
+        }
+      }
+      const writeResult = writeDecisions(tripId, decisions, links, runId);
       if (writeResult.error) {
         stageErrors.push({ stage: 'write', error: writeResult.error });
         console.error(`[pipeline] write error: ${writeResult.error}`);
@@ -855,6 +887,7 @@ export async function runTripProcessingPipeline(
     let sceneDedupUnjudgedCount = 0;
     try {
       const sceneResult = await runSceneDedup(tripId, {
+        runId,
         onProgress: (_stage, status, detail) => {
           onProgress('sceneDedup', status, detail);
         },
@@ -1318,7 +1351,7 @@ export async function runTripProcessingPipeline(
     // Auto-trigger highlight evaluation + tier selection (fire-and-forget)
     // This runs 精选 → 精华 → slideshow generation in the background
     if (activeCount >= 2) {
-      runHighlightEvaluation(tripId, { sceneKeptIds })
+      runHighlightEvaluation(tripId, { sceneKeptIds, runId })
         .then((result) => {
           console.log(`[pipeline] Auto highlight evaluation completed: ${result.highlightCount} highlights selected`);
         })
