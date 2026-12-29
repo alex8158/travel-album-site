@@ -118,10 +118,17 @@ describe('restore protection under real concurrency (separate processes and conn
 
   it('automatic trash committed while a manual delete waits: the delete still wins (reason manual, not reopened later)', async () => {
     const m = media('active', null);
+    const k = media('active', null);
     const [r] = await race([() => call(ports[0], 'PUT', `/api/trips/${tripId}/media/trash`, { mediaIds: [m] })],
-      (db) => db.prepare(`UPDATE media_items SET status = 'trashed', trashed_reason = 'blur' WHERE id = ? AND ${NOT_USER_KEPT_SQL}`).run(m));
+      (db) => {
+        // an automatic dedup step trashes it and records its relation (round 57: media_trash_links)
+        db.prepare(`UPDATE media_items SET status = 'trashed', trashed_reason = 'duplicate' WHERE id = ? AND ${NOT_USER_KEPT_SQL}`).run(m);
+        db.prepare(`INSERT INTO media_trash_links (removed_id, trip_id, keeper_id, keeper_recorded, reason, stage, created_at) VALUES (?, ?, ?, 1, 'duplicate', 'local_dedup', 'x')`).run(m, tripId, k);
+      });
     expect(r).toEqual({ status: 200, body: { trashedCount: 1 } });
     expect(state(m)).toEqual({ status: 'trashed', trashed_reason: 'manual' });
+    // the user's delete, not a dedup result: no relation left
+    expect(getDb().prepare('SELECT count(*) n FROM media_trash_links WHERE removed_id = ?').get(m)).toEqual({ n: 0 });
   }, 30_000);
 
   it('manual delete of a protected photo while a run tries to trash it: the run is blocked, the delete applies and ends the protection', async () => {

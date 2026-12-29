@@ -136,6 +136,8 @@ describe('resolution', () => {
     media('A', 'trashed', 'duplicate'); media('B', 'trashed', 'duplicate');
     const ins = getDb().prepare(`INSERT INTO media_trash_links (removed_id, trip_id, keeper_id, keeper_recorded, reason, stage, created_at) VALUES (?, ?, ?, 1, 'duplicate', 'local_dedup', 'x')`);
     ins.run(id.A, trip, id.B); ins.run(id.B, trip, id.A);
-    expect(resolve('A').get(id.A)!.state).toBe('unresolved');
+    const r = resolve('A').get(id.A)!;
+    expect(r.state).toBe('unresolved');
+    expect(r.chain).toEqual([id.B]); // stopped when it came back to A, each photo listed once
   });
 });

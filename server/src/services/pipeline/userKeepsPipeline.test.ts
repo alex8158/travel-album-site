@@ -322,6 +322,15 @@ describe('pipeline with user restore protection', () => {
       expect(second['dup.jpg'].run).not.toBe(first['dup.jpg'].run);
     });
 
+    it('a reopened photo that the new run keeps loses its old relation (a later manual delete shows no dedup relation)', async () => {
+      await run();
+      expect(links()['dup.jpg']).toBeDefined();
+      m.dedup = null; // this time the local check finds no duplicate
+      await run();
+      expect(statuses()['dup.jpg']).toBe('active');
+      expect(links()['dup.jpg']).toBeUndefined();
+    });
+
     it('an unreadable reopened photo goes back to the trash with its old relation (W5)', async () => {
       await run();
       const before = links()['dup.jpg'];
