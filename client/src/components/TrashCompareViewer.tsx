@@ -88,7 +88,7 @@ export default function TrashCompareViewer({ item, onClose, onRestore }: TrashCo
   };
 
   const pane = (who: 'removed' | 'kept', p: { id: string; originalFilename: string; originalUrl?: string; thumbnailUrl: string; fileStatus?: string }, label: string) => (
-    <figure data-testid={`compare-pane-${who}`} style={{ flex: 1, minWidth: 0, margin: 0, display: 'flex', flexDirection: 'column', gap: '6px' }}>
+    <figure data-testid={`compare-pane-${who}`} style={{ flex: narrow ? 'none' : 1, minWidth: 0, margin: 0, display: 'flex', flexDirection: 'column', gap: '6px' }}>
       <figcaption style={{ fontSize: '0.85rem', color: '#fff', display: 'flex', gap: '6px', flexWrap: 'wrap', alignItems: 'baseline' }}>
         <strong style={{ color: who === 'removed' ? '#ffb4a8' : '#b7f5c4' }}>{label}</strong>
         <span style={{ overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{p.originalFilename}</span>
@@ -102,7 +102,7 @@ export default function TrashCompareViewer({ item, onClose, onRestore }: TrashCo
         onPointerUp={onPointerUp}
         onPointerCancel={onPointerUp}
         onDoubleClick={() => (view.scale > 1 ? reset() : zoom(3))}
-        style={{ position: 'relative', overflow: 'hidden', background: '#111', borderRadius: '6px', flex: 1, minHeight: narrow ? '34vh' : '60vh', touchAction: 'none', cursor: view.scale > 1 ? 'grab' : 'zoom-in' }}
+        style={{ position: 'relative', overflow: 'hidden', background: '#111', borderRadius: '6px', flex: narrow ? 'none' : 1, height: narrow ? '32vh' : undefined, minHeight: narrow ? undefined : '60vh', touchAction: 'none', cursor: view.scale > 1 ? 'grab' : 'zoom-in' }}
       >
         <AuthorizedImage
           src={p.originalUrl ?? p.thumbnailUrl}
@@ -120,7 +120,7 @@ export default function TrashCompareViewer({ item, onClose, onRestore }: TrashCo
   const desc = describeLink(item);
   const restore = async () => { setBusy(true); try { await onRestore(item.id); } finally { setBusy(false); } };
   return (
-    <div role="dialog" aria-modal="true" aria-label="对比照片" data-testid="trash-compare" style={{ position: 'fixed', inset: 0, zIndex: 1000, background: 'rgba(0,0,0,0.92)', display: 'flex', flexDirection: 'column', padding: narrow ? '8px' : '16px', gap: '8px' }}>
+    <div role="dialog" aria-modal="true" aria-label="对比照片" data-testid="trash-compare" style={{ position: 'fixed', inset: 0, zIndex: 1000, background: 'rgba(0,0,0,0.96)', display: 'flex', flexDirection: 'column', overflowY: 'auto', padding: narrow ? '8px' : '16px', gap: '8px' }}>
       <div style={{ display: 'flex', alignItems: 'center', gap: '8px', flexWrap: 'wrap', color: '#fff' }}>
         <span style={{ fontSize: '0.85rem', flex: 1, minWidth: '200px' }}>
           原因：{formatTrashedReason(item.trashedReason)}
@@ -139,7 +139,7 @@ export default function TrashCompareViewer({ item, onClose, onRestore }: TrashCo
         <button aria-label="复位" onClick={reset} style={btn(false)}>1:1</button>
         <button data-testid="compare-close" aria-label="关闭" onClick={onClose} style={btn(false)}>✕</button>
       </div>
-      <div style={{ display: 'flex', flexDirection: narrow ? 'column' : 'row', gap: '8px', flex: 1, minHeight: 0 }}>
+      <div style={{ display: 'flex', flexDirection: narrow ? 'column' : 'row', gap: '8px', flex: narrow ? 'none' : 1, minHeight: 0 }}>
         {pane('removed', item, '已移走')}
         {partner
           ? pane('kept', partner, which === 'direct' && hasChain ? '当时对应' : '保留')
