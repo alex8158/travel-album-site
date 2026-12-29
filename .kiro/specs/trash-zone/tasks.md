@@ -11,6 +11,12 @@
     - _Requirements: 1.12_
   - [x] 1.5 测试和变异测试（证据 `round56-user-keeps/`）
     - _Requirements: 1.1–1.14_
-- [ ] 2. 去重对应关系（`media_trash_links`）：在 1 验收之后进行
+- [x] 1.6 第 57 轮补齐：历史重复组可见性、文件状态、并发（`feat/user-keeps` `bf11202`、`f5d24aa`）
+    - _Requirements: 1.15–1.19_
+- [x] 2. 去重对应关系（第 57 轮，`feat/trash-links`，未推送、未部署，待验收）
+  - [x] 2.1 表 `media_trash_links`、`services/trashLinks.ts`，各去重路径写入，维护，列表返回
+    - _Requirements: 2.1–2.7_
+  - [x] 2.2 待删除区卡片和对比视图
+    - _Requirements: 2.8, 2.9_
 - [ ] 3. 筛选和批量恢复
-- [ ] 4. 大图对比
+- [x] 4. 大图对比（并入 2.2）

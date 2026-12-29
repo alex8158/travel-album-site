@@ -96,3 +96,57 @@ CREATE INDEX IF NOT EXISTS idx_media_user_keeps_trip ON media_user_keeps(trip_id
   - 恢复和手动删除都使用 `BEGIN IMMEDIATE`（better-sqlite3 的 `.immediate()`），先取得写锁，再在锁内重新读取状态。
   - 如果使用 DEFERRED 事务，事务开始时读到的快照可能已经过时，写入时会直接报 SQLITE_BUSY（500 错误），不会等待。
   - 跨进程测试见 `routes/userKeepsRace.test.ts`：两个子进程各自用独立连接连到同一个数据库文件，测试用第三个连接持有写锁来安排竞争顺序。
+
+## 需求 2：去重对应关系（第 57 轮实施）
+
+### 数据
+
+`media_trash_links`（`server/src/database.ts`）：每张被自动去重移走的照片一行，字段如下：
+
+- `removed_id`：被移走的照片，主键，外键级联删除；
+- `trip_id`；
+- `keeper_id`：保留照片，外键，删除时置空；
+- `keeper_recorded`：0 或 1；
+- `reason`、`stage`、`run_id`、`created_at`。
+
+约束：
+
+- CHECK：不允许自引用；`keeper_recorded = 0` 时 `keeper_id` 必须为空。
+- 触发器：被移走照片和保留照片都必须属于 `trip_id` 指定的相册（插入和更新都检查）。
+
+代码在 `services/trashLinks.ts`：`recordTrashLink` 负责写入时校验，校验内容包括自引用、存在性、同相册和循环；`resolveTrashLinks` 负责读取时解析，最多追 20 步，遇到循环报 unresolved。
+
+### 去重路径核查（B 版 `31f18c0` 代码）
+
+| 路径 | 生产流程是否调用 | 保留照片来自 | 是否总能得到 |
+| --- | --- | --- | --- |
+| 本地去重（`assessDedup` → reducer → `writeDecisions`） | 是 | `groups[].keepIndex`，由 `runDedupStage` 映射为媒体 id | 是 |
+| 全局相似（`runGlobalSimilarity` → reducer） | 是 | `ClusterDecision.selectedMediaId` | 为空时记"未知" |
+| AI 场景去重第一轮 | 是 | AI 返回的 `sameAs` | AI 没给时记"未知"；指向同一回复里另一张被移走的照片时按原样记录（形成链） |
+| AI 场景去重接缝复核 | 是 | 被接受的 `sameAs`（B 规则要求 sameAs 是保留照片） | 是 |
+| 幸存照片去重 | 是（精选内部） | `clusterAndResolve` 的 keeper；新增的 `clusterAndResolveWithKeepers` 结论相同 | 是 |
+| 精选相似组 | 是 | `bestId` | 是 |
+| hybrid `runLayer3` | 否 | `keepIndex` | 是 |
+| `qualitySelector.selectBest` | 否 | best | 是 |
+| `smartCurationEngine` | 否 | 组内唯一的保留照片 | 组内有多张保留照片时记"未知" |
+| `aiFinalDedup` | 否 | 无 | 总是"未知" |
+| `aiImageScreener`（ai_screening） | 否 | 有保留列表，但移走原因不区分重复和质量 | 不建立对应关系 |
+| 模糊、过曝（本地和精选）、AI 审片、AI 精修 | 是 | — | 质量原因，不建立对应关系 |
+
+为了获取对应关系，没有修改提示词，没有增加 AI 调用，也没有改变任何结论。新增的只是在已有结果上读出保留照片 id。
+
+### 维护
+
+| 事件 | 这张照片自己的对应关系 | 以它为保留照片的其他照片 |
+| --- | --- | --- |
+| 恢复 | 删除 | 不变，它成为那些照片的最终保留照片 |
+| 重新处理时放回相册（reopen） | 删除，由本次处理重新写入 | 不变 |
+| 读不到文件、放回待删除区（W5） | 恢复处理前的快照 | 不变 |
+| 手动删除时接管了自动结论 | 删除 | 不变 |
+| 永久删除（清空，或单张删除） | 删除 | 不变，显示"已被永久删除" |
+| 删除相册 | 级联删除 | — |
+
+### 已知限制
+
+- `smartCurationEngine` 是旧路径，未被调用。它在人工保护的照片被改为保留之后才统计"组内唯一保留照片"，所以组内有受保护照片时会记为"未知"。
+- 文件状态只对受保护照片和待删除区内的照片检查。S3 存储下，一次待删除区列表最多发出"待删除照片数 + 保留照片数"次 HEAD 请求，每次并发 8 个。

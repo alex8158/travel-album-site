@@ -565,6 +565,10 @@ Found 2026-12-11 on the isolated test4 copy: a 15-photo scene batch timed out; i
 * A photo the user restored has a `media_user_keeps` row. Every automatic `SET status = 'trashed'` must carry `${NOT_USER_KEPT_SQL}` (`services/userKeeps.ts`), and the step should turn its own trash decision about a protected photo into keep (`loadUserKeptIds`, `overrideUserKeptTrash`).
 * `userKeeps.test.ts` ("guard inventory") scans `server/src` and fails when a new automatic trash statement lacks the guard; user actions (`routes/trash.ts` manual delete, `routes/uploads.ts` cancelled upload) are the only allowed exceptions.
 
+## 12u. New dedup trash paths must record their relation (trash-zone 需求 2, round 57)
+* A step that trashes a photo because another one is kept must call `recordTrashLink` (`services/trashLinks.ts`) in the same transaction, with the kept photo the step itself determined, or `keeperId: null` when it has none. Never derive the kept photo from file names, times, order or similarity.
+* Quality reasons (blur, overexposure, AI review / refinement) get no relation. The relation is a record only; no dedup step may read `media_trash_links`.
+
 ## 13. What Agents Should Update Here
 
 Agents should update this file when they discover:
