@@ -204,6 +204,26 @@ describe('scene dedup relations (W11)', () => {
   });
 });
 
+describe('a failed relation write (round 58 ruling 2)', () => {
+  it('undoes only that photo\'s trash: it stays in the album, no "unknown" row, an error is logged; the others are unaffected', async () => {
+    album(4);
+    ai.vlm = (files) => JSON.stringify({ decisions: files.map((f, i) =>
+      f === 'p2' || f === 'p3' ? { index: i, decision: 'trash', reason: 'scene_redundant', sameAs: files.indexOf('p1') } : { index: i, decision: 'keep' }) });
+    getDb().exec(`CREATE TEMP TRIGGER links_fail_p3 BEFORE INSERT ON media_trash_links WHEN NEW.removed_id = '${ids.p3}' BEGIN SELECT RAISE(ABORT, 'disk full'); END;`);
+    const err = vi.spyOn(console, 'error');
+    try {
+      await runSceneDedup(trip);
+    } finally { getDb().exec('DROP TRIGGER IF EXISTS temp.links_fail_p3'); }
+    expect(statuses()).toEqual({ p0: 'active', p1: 'active', p2: 'trashed:scene_redundant', p3: 'active' });
+    expect(Object.keys(links())).toEqual(['p2']);
+    const lines = err.mock.calls.map((c) => String(c[0])).filter((l) => l.includes('relation write failed'));
+    expect(lines).toHaveLength(1);
+    expect(lines[0]).toContain(`mediaId=${ids.p3}`);
+    expect(lines[0]).toContain('the photo stays in the album');
+    err.mockRestore();
+  });
+});
+
 describe('survivor dedup and highlight relations (W12, W14); quality reasons get none (W10, W9, W15)', () => {
   it('W12: the cluster keeper', async () => {
     album(3, (i) => (i < 2 ? [1, 0, 0] : [0, 1, 0]));

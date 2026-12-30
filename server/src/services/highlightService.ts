@@ -1031,7 +1031,7 @@ export function clearHighlightTierForPhotos(photoIds: string[]): void {
 import { getStorageProvider } from '../storage/factory';
 import { runTierSelection } from './highlightTierSelector';
 import { NOT_USER_KEPT_SQL, loadUserKeptIds, logUserKeptOverride } from './userKeeps';
-import { recordTrashLink } from './trashLinks';
+import { recordTrashLink, trashWithRelation } from './trashLinks';
 
 /**
  * 显式的 service 层错误，包含 `code` 字段供 API 层映射 HTTP 状态码：
@@ -1383,12 +1383,12 @@ export async function runHighlightEvaluation(
               continue;
             }
             // the trash and its relation (the group's best photo) in one transaction
-            const info = db.transaction(() => {
+            const changes = trashWithRelation(db, { tripId, mediaId: memberId, stage: 'highlight_similar_group' }, () => {
               const r = trashStmt.run(memberId);
               if (r.changes > 0) recordTrashLink(db, { removedId: memberId, keeperId: sg.bestId ?? null, reason: 'duplicate', stage: 'highlight_similar_group', runId: options.runId });
-              return r;
-            })();
-            if (info.changes > 0) {
+              return r.changes;
+            });
+            if (changes > 0) {
               similarGroupTrashedCount++;
               similarGroupTrashedIds.push(memberId);
             }

@@ -23,7 +23,7 @@ import { getDb } from '../../database';
 import { clearHighlightTierForPhotos } from '../highlightService';
 import { buildSceneGuard } from './sceneGuard';
 import { NOT_USER_KEPT_SQL, loadUserKeptIds, logUserKeptOverride } from '../userKeeps';
-import { recordTrashLink } from '../trashLinks';
+import { recordTrashLink, trashWithRelation } from '../trashLinks';
 
 // --- Interfaces ---
 
@@ -318,12 +318,12 @@ export async function runSurvivorDedup(
     let actualTrashed = 0;
     for (const id of trashedIds) {
       // the trash and its relation (the cluster keeper) in one transaction
-      const info = db.transaction(() => {
+      const changes = trashWithRelation(db, { tripId, mediaId: id, stage: 'survivor_dedup' }, () => {
         const r = trashStmt.run(id);
         if (r.changes > 0) recordTrashLink(db, { removedId: id, keeperId: keeperOf.get(id) ?? null, reason: 'global_similarity_after_vlm', stage: 'survivor_dedup', runId: options.runId });
-        return r;
-      })();
-      if (info.changes > 0) actualTrashed++;
+        return r.changes;
+      });
+      if (changes > 0) actualTrashed++;
     }
 
     // Cascade: clear is_highlight_tier for trashed photos (subset invariant)

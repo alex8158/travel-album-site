@@ -117,6 +117,9 @@ export function writeDecisions(
         setCategorySource(db, d.mediaId, 'manual'); // legacy manual edit: make it explicit
       }
     } catch (perItemErr) {
+      if (d.finalStatus === 'trashed' && links?.has(d.mediaId)) {
+        console.error(`[trashLinks] tripId=${tripId} mediaId=${d.mediaId} stage=${links.get(d.mediaId)!.stage} relation write failed: the trash was undone and the photo stays in the album (${perItemErr})`);
+      }
       console.warn(`[resultWriter] Failed for ${d.mediaId}: ${perItemErr}`);
       skipped++;
     }

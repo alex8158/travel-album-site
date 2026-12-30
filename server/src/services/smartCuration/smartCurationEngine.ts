@@ -33,7 +33,7 @@
 
 import { getDb } from '../../database';
 import { NOT_USER_KEPT_SQL, loadUserKeptIds, logUserKeptOverride, overrideUserKeptTrash } from '../userKeeps';
-import { recordTrashLink } from '../trashLinks';
+import { recordTrashLink, trashWithRelation } from '../trashLinks';
 import { groupBySimilarity } from './similarityGrouper';
 import {
   selectBestByQuality,
@@ -222,10 +222,12 @@ function applyDecisions(decisions: CurationDecision[]): void {
   for (const d of decisions) if (d.decision === 'keep') keptByGroup.set(d.groupId, [...(keptByGroup.get(d.groupId) ?? []), d.mediaId]);
   const apply = db.transaction(() => {
     for (const d of trashed) {
-      if (stmt.run(d.reason, d.mediaId).changes > 0) {
+      trashWithRelation(db, { mediaId: d.mediaId, stage: 'smart_curation' }, () => {
+        const changes = stmt.run(d.reason, d.mediaId).changes;
         const kept = keptByGroup.get(d.groupId) ?? [];
-        recordTrashLink(db, { removedId: d.mediaId, keeperId: kept.length === 1 ? kept[0] : null, reason: d.reason ?? 'near_duplicate_worse', stage: 'smart_curation' });
-      }
+        if (changes > 0) recordTrashLink(db, { removedId: d.mediaId, keeperId: kept.length === 1 ? kept[0] : null, reason: d.reason ?? 'near_duplicate_worse', stage: 'smart_curation' });
+        return changes;
+      });
     }
   });
   apply();

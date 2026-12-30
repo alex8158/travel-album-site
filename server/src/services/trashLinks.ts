@@ -70,6 +70,24 @@ export function recordTrashLink(db: Database.Database, link: TrashLinkInput): 's
   return keeperId != null ? 'recorded' : 'unknown';
 }
 
+/**
+ * Run one photo's trash write and its relation write as one unit (a savepoint when called inside
+ * a larger transaction). If either fails, both are undone, the photo stays in the album, and the
+ * failure is logged — it is never stored as an "unknown" relation. Returns the trash write's changes.
+ */
+export function trashWithRelation(db: Database.Database, where: { mediaId: string; stage: string; tripId?: string }, write: () => number): number {
+  try {
+    return db.transaction(write)();
+  } catch (err) {
+    const msg = err instanceof Error ? err.message : String(err);
+    console.error(
+      `[trashLinks] tripId=${where.tripId ?? '?'} mediaId=${where.mediaId} stage=${where.stage} relation write failed: ` +
+      `the trash was undone and the photo stays in the album (${msg})`
+    );
+    return 0;
+  }
+}
+
 /** true when following the links from `from` arrives at `target` */
 function reaches(db: Database.Database, from: string, target: string): boolean {
   const next = db.prepare('SELECT keeper_id FROM media_trash_links WHERE removed_id = ?');
@@ -133,6 +151,8 @@ export interface ResolvedLink {
   final: KeeperInfo | null;
   /** ids from the direct to the last photo looked at */
   chain: string[];
+  /** the photo where the chain stopped when it did not reach the album (removed / trashed / deleted), else null */
+  stopAt: KeeperInfo | null;
 }
 
 interface MediaLite { id: string; original_filename: string; status: string; trashed_reason: string | null; file_path: string; trip_id: string }
@@ -154,31 +174,33 @@ export function resolveTrashLinks(db: Database.Database, tripId: string, trashed
   for (const t of trashed) {
     const l = links.get(t.id);
     const base = { reason: l?.reason ?? null, stage: l?.stage ?? null, runId: l?.run_id ?? null, createdAt: l?.created_at ?? null };
-    if (!l) { out.set(t.id, { state: isDedupReason(t.trashed_reason) ? 'none' : 'not_applicable', ...base, direct: null, final: null, chain: [] }); continue; }
-    if (!l.keeper_recorded) { out.set(t.id, { state: 'unknown', ...base, direct: null, final: null, chain: [] }); continue; }
+    if (!l) { out.set(t.id, { state: isDedupReason(t.trashed_reason) ? 'none' : 'not_applicable', ...base, direct: null, final: null, chain: [], stopAt: null }); continue; }
+    if (!l.keeper_recorded) { out.set(t.id, { state: 'unknown', ...base, direct: null, final: null, chain: [], stopAt: null }); continue; }
     const directRow = l.keeper_id ? media.get(l.keeper_id) : undefined;
-    if (!directRow) { out.set(t.id, { state: 'keeper_deleted', ...base, direct: null, final: null, chain: [] }); continue; }
+    if (!directRow) { out.set(t.id, { state: 'keeper_deleted', ...base, direct: null, final: null, chain: [], stopAt: null }); continue; }
     const chain: string[] = [];
     const visited = new Set<string>([t.id]);
     let cur: MediaLite | undefined = directRow;
     let state: LinkState = 'unresolved';
     let final: KeeperInfo | null = null;
+    let stopAt: KeeperInfo | null = null;
     for (let step = 0; step < MAX_CHAIN && cur; step++) {
       if (visited.has(cur.id)) { state = 'unresolved'; break; }
       visited.add(cur.id); chain.push(cur.id);
       if (cur.status === 'active') { state = 'ok'; final = info(cur); break; }
-      if (cur.status === 'deleted') { state = 'keeper_deleted'; break; }
+      if (cur.status === 'deleted') { state = 'keeper_deleted'; stopAt = info(cur); break; }
       const next = links.get(cur.id);
       if (!next || !next.keeper_recorded || !next.keeper_id) {
         state = (cur.trashed_reason ?? '').split(',').includes('manual') ? 'keeper_manually_removed' : 'keeper_trashed';
+        stopAt = info(cur);
         break;
       }
       const nextRow = media.get(next.keeper_id);
-      if (!nextRow) { state = 'keeper_deleted'; break; }
+      if (!nextRow) { state = 'keeper_deleted'; stopAt = info(cur); break; }
       cur = nextRow;
     }
     if (state === 'unresolved') console.warn(`[trashLinks] tripId=${tripId} mediaId=${t.id} relation chain unresolved (cycle or longer than ${MAX_CHAIN})`);
-    out.set(t.id, { state, ...base, direct: info(directRow), final, chain });
+    out.set(t.id, { state, ...base, direct: info(directRow), final, chain, stopAt });
   }
   return out;
 }

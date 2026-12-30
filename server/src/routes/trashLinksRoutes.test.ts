@@ -152,8 +152,11 @@ describe('trash list with relations', () => {
     try {
       const d = { mediaId: ids.A, finalBlurStatus: 'clear' as const, finalCategory: 'landscape' as const, finalStatus: 'trashed' as const, trashedReasons: ['duplicate' as const],
         sharpnessScore: 100, qualityScore: null, categorySource: 'fallback' as const, blurSource: 'node' as const, processingError: null };
+      const err = vi.spyOn(console, 'error');
       const r = writeDecisions(trip, [d], new Map([[ids.A, { keeperId: ids.K, reason: 'duplicate', stage: 'local_dedup' as const }]]), 'run-y');
       expect(r.skippedCount).toBe(1);
+      expect(err.mock.calls.map((c) => String(c[0])).some((l) => l.includes(`mediaId=${ids.A}`) && l.includes('relation write failed') && l.includes('stays in the album'))).toBe(true);
+      err.mockRestore();
       expect(getDb().prepare('SELECT status FROM media_items WHERE id = ?').get(ids.A)).toEqual({ status: 'active' });
       expect(getDb().prepare('SELECT count(*) n FROM media_trash_links WHERE removed_id = ?').get(ids.A)).toEqual({ n: 0 });
     } finally { getDb().exec('DROP TRIGGER IF EXISTS temp.links_fail'); }
@@ -164,5 +167,32 @@ describe('trash list with relations', () => {
     const srv = await listenLocal(app);
     expect((await as(owner)(request(srv).delete(`/api/trips/${trip}/trash`))).status).toBe(200);
     expect(getDb().prepare('SELECT count(*) n FROM media_trash_links WHERE trip_id = ?').get(trip)).toEqual({ n: 0 });
+  });
+
+  it('A→B→C with C\'s file missing: final is C, marked missing (no usable replacement in the album)', async () => {
+    media('C', 'active', null); media('B', 'trashed', 'scene_redundant'); media('A', 'trashed', 'scene_redundant');
+    link('B', 'C'); link('A', 'B'); storage.missing.add(`${trip}/C.jpg`);
+    const t = await trash(await listenLocal(app));
+    expect(t.A).toMatchObject({ state: 'ok', direct: 'B', final: 'C', finalFile: 'missing', directFile: 'ok', file: 'ok' });
+  });
+
+  it('A→B→C with C moved to the trash by hand: the stop point is C (not B), nothing is shown as kept', async () => {
+    media('C', 'active', null); media('B', 'trashed', 'scene_redundant'); media('A', 'trashed', 'scene_redundant');
+    link('B', 'C'); link('A', 'B');
+    const srv = await listenLocal(app);
+    await as(owner)(request(srv).put(`/api/trips/${trip}/media/trash`).send({ mediaIds: [ids.C] }));
+    const r = await as(owner)(request(srv).get(`/api/trips/${trip}/trash`));
+    const a = r.body.find((i: any) => i.id === ids.A);
+    expect(a.link).toMatchObject({ state: 'keeper_manually_removed', final: null });
+    expect([nameOf(a.link.direct.id), nameOf(a.link.stopAt.id)]).toEqual(['B', 'C']);
+  });
+
+  it('a later run replaces the relation: the list follows the newest one', async () => {
+    media('K1', 'active', null); media('K2', 'active', null); media('A', 'trashed', 'scene_redundant');
+    link('A', 'K1');
+    const srv = await listenLocal(app);
+    expect((await trash(srv)).A.final).toBe('K1');
+    recordTrashLink(getDb(), { removedId: ids.A, keeperId: ids.K2, reason: 'scene_redundant', stage: 'scene_seam', runId: 'run-2' });
+    expect((await trash(srv)).A).toMatchObject({ final: 'K2', stage: 'scene_seam' });
   });
 });

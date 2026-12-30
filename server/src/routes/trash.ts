@@ -121,11 +121,11 @@ router.get('/trips/:id/trash', authMiddleware, requireAuth, async (req: Request,
     const filePaths = new Map<string, string | null>();
     const pathOf = db.prepare('SELECT file_path FROM media_items WHERE id = ?');
     for (const row of rows) filePaths.set(row.id, row.file_path);
-    for (const l of links.values()) for (const k of [l.direct, l.final]) if (k && !filePaths.has(k.id)) filePaths.set(k.id, (pathOf.get(k.id) as { file_path: string } | undefined)?.file_path ?? null);
+    for (const l of links.values()) for (const k of [l.direct, l.final, l.stopAt]) if (k && !filePaths.has(k.id)) filePaths.set(k.id, (pathOf.get(k.id) as { file_path: string } | undefined)?.file_path ?? null);
     const files = await checkFileStatuses(getStorageProvider(), [...filePaths].map(([id, filePath]) => ({ id, filePath })));
     const items = rows.map((row) => {
       const link = links.get(row.id)!;
-      for (const k of [link.direct, link.final]) if (k) k.fileStatus = files.get(k.id);
+      for (const k of [link.direct, link.final, link.stopAt]) if (k) k.fileStatus = files.get(k.id);
       return {
         ...rowToMediaItem(row),
         thumbnailUrl: `/api/media/${row.id}/thumbnail`,

@@ -40,7 +40,7 @@
 
 import { getDb } from '../../database';
 import { NOT_USER_KEPT_SQL, loadUserKeptIds, logUserKeptOverride } from '../userKeeps';
-import { recordTrashLink, type TrashLinkStage } from '../trashLinks';
+import { recordTrashLink, trashWithRelation, type TrashLinkStage } from '../trashLinks';
 import { getStorageProvider } from '../../storage/factory';
 import { resizeForAnalysis } from '../bedrockClient';
 import { computeHash, computePHash, hammingDistance } from '../dedupEngine';
@@ -307,11 +307,13 @@ function applyDecisions(decisions: CurationDecision[], keepers?: SceneKeepers, r
 
   const apply = db.transaction(() => {
     for (const d of trashed) {
-      // the trash and its relation in one transaction (record only, trash-zone 需求 2)
-      if (stmt.run(d.reason, d.mediaId).changes > 0) {
-        const k = keepers?.get(d.mediaId);
-        recordTrashLink(db, { removedId: d.mediaId, keeperId: k?.keeperId ?? null, reason: d.reason ?? 'scene_redundant', stage: k?.stage ?? 'scene_dedup', runId });
-      }
+      // the trash and its relation as one unit (record only, trash-zone 需求 2); a failure undoes this photo only
+      const k = keepers?.get(d.mediaId);
+      trashWithRelation(db, { mediaId: d.mediaId, stage: k?.stage ?? 'scene_dedup' }, () => {
+        const changes = stmt.run(d.reason, d.mediaId).changes;
+        if (changes > 0) recordTrashLink(db, { removedId: d.mediaId, keeperId: k?.keeperId ?? null, reason: d.reason ?? 'scene_redundant', stage: k?.stage ?? 'scene_dedup', runId });
+        return changes;
+      });
     }
   });
   apply();
