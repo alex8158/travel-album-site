@@ -83,10 +83,12 @@ CREATE INDEX IF NOT EXISTS idx_media_user_keeps_trip ON media_user_keeps(trip_id
 
 ### 第 57 轮补齐
 
-- **历史重复组可见性**：
-  - 原因：B 版相册只列出每个重复组的 `default_image_id` 和 `duplicate_group_id IS NULL` 的照片。所以一个非默认成员恢复后虽然是 `active`，但页面不会列出它。
-  - 修复：三个列表接口都改用 `listedImageSql()`，条件是"没有分组，或者受保护且不是任何组的默认照片"。
-  - 不修改 `duplicate_groups` 和 `duplicate_group_id`。取消保护后，照片按 B 版规则重新被隐藏。
+- **历史重复组可见性**（第 58 轮改为脱离分组）：
+  - 原因：B 版相册只列出每个重复组的 `default_image_id`，以及 `duplicate_group_id IS NULL` 的照片。
+  - 第 57 轮的做法是按保护记录列出。第 58 轮核查发现，取消保护后照片会立刻消失，因此改为：在恢复事务中，被恢复的非默认成员脱离历史重复组（`duplicate_group_id = NULL`，组的 `image_count` 减 1），作为单独照片列出。
+  - 取消保护后照片仍然可见；之后再处理，按普通规则判断。
+  - 列表查询恢复为 B 版规则。用户通过"更换默认展示图"隐藏的成员（从未被移走）不受影响。
+  - 只修改被恢复的这一张照片，不批量修改历史数据。
 - **文件状态**：
   - 判断工具是 `helpers/fileStatus.ts`：`exists()` 返回 false 记为 `missing`；`exists()` 抛出异常记为 `unavailable`（暂时）。
   - 处理流程里区分 `read_failed`（文件存在但读取失败）。
@@ -150,3 +152,10 @@ CREATE INDEX IF NOT EXISTS idx_media_user_keeps_trip ON media_user_keeps(trip_id
 
 - `smartCurationEngine` 是旧路径，未被调用。它在人工保护的照片被改为保留之后才统计"组内唯一保留照片"，所以组内有受保护照片时会记为"未知"。
 - 文件状态只对受保护照片和待删除区内的照片检查。S3 存储下，一次待删除区列表最多发出"待删除照片数 + 保留照片数"次 HEAD 请求，每次并发 8 个。
+
+### 第 58 轮核查修正
+
+- **对应关系写入失败**：每张照片的移入和对应关系写入是一个单元（`trashWithRelation`，在外层事务中是一个保存点）。失败时只撤销这一张照片，写错误日志 `[trashLinks] … relation write failed: the trash was undone and the photo stays in the album`，不记为"未知"。
+- **链上的停止点**：解析结果增加 `stopAt`，即链在没到达相册时停下的那张照片，并带文件状态。页面提示指名这张照片，不再笼统写"当时保留的照片"。
+- **页面文字**：保留照片的文件缺失或无法读取时，提示"相册里没有可用的替代照片"。不在相册中的对应照片，标签显示"当时对应（已不在相册）"，不显示"保留"。
+- **打开对比时**：重新读取待删除区列表；照片已离开待删除区时，显示提示并禁用恢复按钮。
