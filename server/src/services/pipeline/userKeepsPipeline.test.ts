@@ -115,7 +115,7 @@ vi.mock('fs', async (importOriginal) => {
 import { randomUUID } from 'crypto';
 import { getDb, closeDb } from '../../database';
 import { runTripProcessingPipeline } from './runTripProcessingPipeline';
-import { addUserKeep, removeUserKeep, isUserKept, listedImageSql } from '../userKeeps';
+import { addUserKeep, removeUserKeep, isUserKept, detachRestoredFromLegacyGroup } from '../userKeeps';
 
 let trip: string;
 const ids: Record<string, string> = {};
@@ -272,20 +272,25 @@ describe('pipeline with user restore protection', () => {
     warn.mockRestore();
   });
 
-  it('a restored non-default member of a historical duplicate group is listed and stays listed after reprocessing', async () => {
+  it('a restored non-default member of a historical duplicate group is listed, stays listed after reprocessing and after cancelling protection; then normal rules apply again', async () => {
     const g = randomUUID();
     getDb().prepare(`INSERT INTO duplicate_groups (id, trip_id, default_image_id, image_count, created_at) VALUES (?, ?, ?, 2, 'x')`).run(g, trip, ids['keeper.jpg']);
     getDb().prepare('UPDATE media_items SET duplicate_group_id = ? WHERE id IN (?, ?)').run(g, ids['keeper.jpg'], ids['dup.jpg']);
     await run();
-    const listed = () => (getDb().prepare(`SELECT id FROM media_items WHERE trip_id = ? AND media_type = 'image' AND status = 'active' AND ${listedImageSql('')}`).all(trip) as Array<{ id: string }>).map((r) => r.id);
+    // the B gallery rule: ungrouped photos (plus each group's default)
+    const listed = () => (getDb().prepare(`SELECT id FROM media_items WHERE trip_id = ? AND media_type = 'image' AND status = 'active' AND duplicate_group_id IS NULL`).all(trip) as Array<{ id: string }>).map((r) => r.id);
     expect(listed()).not.toContain(ids['dup.jpg']);
     restore('dup.jpg');
+    detachRestoredFromLegacyGroup(getDb(), ids['dup.jpg']); // what the restore route does in its transaction
     for (let pass = 0; pass < 2; pass++) {
       await run();
       expect(statuses()['dup.jpg']).toBe('active');
       expect(listed()).toContain(ids['dup.jpg']);
-      expect(getDb().prepare('SELECT duplicate_group_id g FROM media_items WHERE id = ?').get(ids['dup.jpg'])).toEqual({ g });
     }
+    removeUserKeep(getDb(), ids['dup.jpg']); // cancel protection: still listed
+    expect(listed()).toContain(ids['dup.jpg']);
+    await run(); // normal rules again: the local check still finds it a duplicate of keeper.jpg
+    expect(statuses()['dup.jpg']).toBe('trashed:duplicate');
   });
 
   describe('dedup relations (trash-zone 需求 2): recorded from the stages, decisions unchanged', () => {

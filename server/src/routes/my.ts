@@ -7,7 +7,7 @@ import { getStorageProvider } from '../storage/factory';
 import { publishTierSlideshow } from '../services/tierSlideshowProvenance';
 import { listTierSlideshowUrls } from '../services/tierSlideshowAccess';
 import type { GalleryImage, DuplicateGroup } from '../types';
-import { loadUserKeptIds, listedImageSql } from '../services/userKeeps';
+import { loadUserKeptIds } from '../services/userKeeps';
 import { checkFileStatuses } from '../helpers/fileStatus';
 
 interface DuplicateGroupRow {
@@ -115,7 +115,7 @@ router.get('/trips/:id/gallery', async (req: Request, res: Response) => {
 
   // Get ungrouped images
   const ungroupedRows = db.prepare(
-    `SELECT * FROM media_items WHERE trip_id = ? AND media_type = ? AND ${listedImageSql('')} AND status = 'active'`
+    `SELECT * FROM media_items WHERE trip_id = ? AND media_type = ? AND duplicate_group_id IS NULL AND status = 'active'`
   ).all(tripId, 'image') as MediaItemRow[];
 
   for (const row of ungroupedRows) {

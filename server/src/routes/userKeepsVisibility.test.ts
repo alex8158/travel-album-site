@@ -92,13 +92,27 @@ describe('restored members of historical duplicate groups are listed', () => {
     expect(m1.duplicateGroup).toBeUndefined(); // not a second "🔄 N张" entry for the group
   });
 
-  it('two restored members are both listed; cancelling the protection hides the member again (B rule)', async () => {
+  it('two restored members are both listed; cancelling the protection does not hide the photo (round 58)', async () => {
     const srv = await listenLocal(app);
     await as(request(srv).put(`/api/media/${ids.M1}/restore`));
     await as(request(srv).put(`/api/media/${ids.M2}/restore`));
     expect((await listings(srv)).my).toEqual(['D', 'M1', 'M2', 'U']);
     await as(request(srv).delete(`/api/media/${ids.M2}/keep`));
-    expect((await listings(srv)).my).toEqual(['D', 'M1', 'U']);
+    for (let reload = 0; reload < 2; reload++) {
+      const l = await listings(srv);
+      expect([l.my, l.me, l.pub]).toEqual([['D', 'M1', 'M2', 'U'], ['D', 'M1', 'M2', 'U'], ['D', 'M1', 'M2', 'U']]);
+    }
+    // the restored photos left the historical group; the group keeps its default and the hidden member X
+    const g = getDb().prepare('SELECT duplicate_group_id g FROM media_items WHERE id = ?');
+    expect([ids.M1, ids.M2, ids.D, ids.X].map((i) => (g.get(i) as any).g === null)).toEqual([true, true, false, false]);
+    expect(getDb().prepare('SELECT image_count n FROM duplicate_groups WHERE default_image_id = ?').get(ids.D)).toEqual({ n: 2 });
+  });
+
+  it('a member the user hid by picking another default (active, never trashed) stays hidden (B rule unchanged)', async () => {
+    const srv = await listenLocal(app);
+    expect((await listings(srv)).my).not.toContain('X');
+    await as(request(srv).put(`/api/media/${ids.M1}/restore`));
+    expect((await listings(srv)).my).not.toContain('X');
   });
 
   it('a restored photo that is the group default is listed once', async () => {

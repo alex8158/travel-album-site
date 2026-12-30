@@ -25,15 +25,21 @@ export const NOT_USER_KEPT_SQL = 'id NOT IN (SELECT media_id FROM media_user_kee
 export const IS_USER_KEPT_SQL = 'id IN (SELECT media_id FROM media_user_keeps)';
 
 /**
- * Gallery listing condition (trash-zone 需求 1 AC 15): an active image is listed when it is in no
- * duplicate group (B rule), or when the user restored it although it is a non-default member of a
- * historical duplicate group (B lists only the group's default image, so a restored member would
- * stay hidden). `alias` is the media_items alias of the query ('' for none).
+ * A restored photo that is a non-default member of a historical duplicate group (legacy
+ * `duplicate_groups`) leaves that group, so it is listed as an individual photo — also after the
+ * user cancels the protection (round 58). B lists only a group's default image; members that are
+ * hidden because the user picked another default are not touched (only the restored photo is).
+ * Returns true when the photo was detached. Call it in the restore transaction.
  */
-export function listedImageSql(alias: string): string {
-  const a = alias ? `${alias}.` : '';
-  return `(${a}duplicate_group_id IS NULL OR (${a}id IN (SELECT media_id FROM media_user_keeps)` +
-    ` AND ${a}id NOT IN (SELECT default_image_id FROM duplicate_groups WHERE default_image_id IS NOT NULL)))`;
+export function detachRestoredFromLegacyGroup(db: Database.Database, mediaId: string): boolean {
+  const row = db.prepare('SELECT trip_id, duplicate_group_id FROM media_items WHERE id = ?').get(mediaId) as { trip_id: string; duplicate_group_id: string | null } | undefined;
+  if (!row?.duplicate_group_id) return false;
+  const group = db.prepare('SELECT default_image_id FROM duplicate_groups WHERE id = ?').get(row.duplicate_group_id) as { default_image_id: string | null } | undefined;
+  if (group && group.default_image_id === mediaId) return false; // the group's shown image stays its default
+  db.prepare('UPDATE media_items SET duplicate_group_id = NULL WHERE id = ?').run(mediaId);
+  if (group) db.prepare('UPDATE duplicate_groups SET image_count = MAX(image_count - 1, 0) WHERE id = ?').run(row.duplicate_group_id);
+  console.log(`[userKeeps] tripId=${row.trip_id} mediaId=${mediaId} restored photo left historical duplicate group ${row.duplicate_group_id} (listed on its own)`);
+  return true;
 }
 
 export type UserKeepSource = 'restore' | 'batch_restore' | 'manual_protect';

@@ -7,7 +7,7 @@ import { TripRow } from '../helpers/tripRow';
 import { getStorageProvider } from '../storage/factory';
 import { clearHighlightTierForPhotos } from '../services/highlightService';
 import { setManualCategory, type RealCategory } from '../services/categorySource';
-import { addUserKeep, removeUserKeep } from '../services/userKeeps';
+import { addUserKeep, removeUserKeep, detachRestoredFromLegacyGroup } from '../services/userKeeps';
 import { checkFileStatus, checkFileStatuses } from '../helpers/fileStatus';
 import { deleteTrashLinks, resolveTrashLinks } from '../services/trashLinks';
 
@@ -223,11 +223,13 @@ router.put('/media/:id/restore', authMiddleware, requireAuth, async (req: Reques
         addUserKeep(db, keep);
         // its own relation ends; photos that were trashed against it keep theirs (it is now their final kept photo)
         deleteTrashLinks(db, [row.id]);
+        detachRestoredFromLegacyGroup(db, row.id);
         return 'restored';
       }
       if (now?.status === 'active') {
         addUserKeep(db, keep);
         deleteTrashLinks(db, [row.id]);
+        detachRestoredFromLegacyGroup(db, row.id);
         return 'already_active';
       }
       return 'refused';
