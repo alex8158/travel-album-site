@@ -5,13 +5,15 @@
 import { useCallback, useEffect, useRef, useState, type PointerEvent as RPointerEvent, type WheelEvent as RWheelEvent } from 'react';
 import AuthorizedImage from './AuthorizedImage';
 import type { TrashedItem, TrashKeeper } from '../pages/GalleryPage';
-import { comparePartner, describeLink, formatStage } from '../trashLinks';
+import { comparePartner, describeLink, formatStage, partnerLabel } from '../trashLinks';
 import { formatTrashedReason } from '../trashReasons';
 
 export interface TrashCompareViewerProps {
   item: TrashedItem;
   onClose: () => void;
   onRestore: (mediaId: string) => void | Promise<void>;
+  /** the photo is no longer in the trash (restored or deleted meanwhile): the view is out of date */
+  gone?: boolean;
 }
 
 const MIN = 1;
@@ -34,7 +36,7 @@ function useNarrow(): boolean {
 
 const fileText = (s?: string) => (s === 'missing' ? '文件已缺失' : s === 'unavailable' ? '文件暂时无法读取' : null);
 
-export default function TrashCompareViewer({ item, onClose, onRestore }: TrashCompareViewerProps) {
+export default function TrashCompareViewer({ item, onClose, onRestore, gone = false }: TrashCompareViewerProps) {
   const narrow = useNarrow();
   const hasChain = !!(item.link?.final && item.link?.direct && item.link.final.id !== item.link.direct.id);
   const [which, setWhich] = useState<'final' | 'direct'>('final');
@@ -142,11 +144,16 @@ export default function TrashCompareViewer({ item, onClose, onRestore }: TrashCo
       <div style={{ display: 'flex', flexDirection: narrow ? 'column' : 'row', gap: '8px', flex: narrow ? 'none' : 1, minHeight: 0 }}>
         {pane('removed', item, '已移走')}
         {partner
-          ? pane('kept', partner, which === 'direct' && hasChain ? '当时对应' : '保留')
+          ? pane('kept', partner, which === 'direct' && hasChain ? '当时对应' : partnerLabel(item))
           : <div data-testid="compare-no-partner" style={{ flex: narrow ? 0 : 1, color: '#ddd', display: 'flex', alignItems: 'center', justifyContent: 'center', padding: '12px', textAlign: 'center', fontSize: '0.9rem' }}>{desc?.text ?? '这张照片不是因为重复被移走的，没有对应的保留照片。'}</div>}
       </div>
+      {gone && (
+        <div role="alert" data-testid="compare-gone" style={{ background: '#fff3e0', color: '#8a3b00', padding: '6px 10px', borderRadius: '4px', fontSize: '0.85rem', textAlign: 'center' }}>
+          这张照片已不在待删除区（可能已被恢复或删除），这里显示的是打开时的信息。
+        </div>
+      )}
       <div style={{ display: 'flex', gap: '8px', justifyContent: 'center', flexWrap: 'wrap' }}>
-        <button data-testid="compare-restore" disabled={busy} onClick={restore} style={{ ...btn(true), padding: '8px 20px', fontSize: '0.95rem' }}>恢复这张（并标记为重视）</button>
+        <button data-testid="compare-restore" disabled={busy || gone} onClick={restore} style={{ ...btn(true), padding: '8px 20px', fontSize: '0.95rem' }}>恢复这张（并标记为重视）</button>
         <button onClick={onClose} style={{ ...btn(false), padding: '8px 20px' }}>保持移走</button>
       </div>
       <p style={{ color: '#aaa', fontSize: '0.75rem', margin: 0, textAlign: 'center' }}>

@@ -112,6 +112,8 @@ export interface TrashLink {
   state: 'ok' | 'none' | 'not_applicable' | 'unknown' | 'keeper_trashed' | 'keeper_manually_removed' | 'keeper_deleted' | 'unresolved';
   reason: string | null; stage: string | null; runId: string | null; createdAt: string | null;
   direct: TrashKeeper | null; final: TrashKeeper | null; chain: string[];
+  /** where the chain stopped when it did not reach the album */
+  stopAt?: TrashKeeper | null;
 }
 export type AppendMode = 'idle' | 'uploading' | 'cancelled' | 'processing' | 'done';
 

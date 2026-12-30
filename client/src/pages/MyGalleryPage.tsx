@@ -1,6 +1,6 @@
 import { useState, useEffect, useRef, useCallback, useMemo, FormEvent } from 'react';
 import { formatTrashedReason } from '../trashReasons';
-import { comparePartner, describeLink, formatStage } from '../trashLinks';
+import { comparePartner, describeLink, formatStage, partnerLabel } from '../trashLinks';
 import TrashCompareViewer from '../components/TrashCompareViewer';
 import { useParams, Link } from 'react-router-dom';
 import Lightbox from '../components/Lightbox';
@@ -118,6 +118,16 @@ export default function MyGalleryPage() {
   // Restore protection ("我比较重视", trash-zone 需求 1): result line for restore / cancel
   // trash-zone 需求 2: the trashed photo open in the comparison view
   const [compareItem, setCompareItem] = useState<TrashedItem | null>(null);
+  const [compareGone, setCompareGone] = useState(false);
+  // the comparison always shows the latest relation: reload the trash list when it opens and
+  // follow the list while it is open (a kept photo may be restored or deleted meanwhile)
+  const openCompare = (item: TrashedItem) => { setCompareGone(false); setCompareItem(item); void fetchTrash(); };
+  useEffect(() => {
+    if (!compareItem) return;
+    const fresh = trashedItems.find((t) => t.id === compareItem.id);
+    if (!fresh) setCompareGone(true);
+    else if (fresh !== compareItem) setCompareItem(fresh);
+  }, [trashedItems]); // eslint-disable-line react-hooks/exhaustive-deps
   const [keepNotice, setKeepNotice] = useState<{ kind: 'ok' | 'warning' | 'error'; text: string } | null>(null);
 
   // Multi-select mode state
@@ -2084,7 +2094,7 @@ export default function MyGalleryPage() {
               >
                 <div style={{ display: 'flex', gap: '2px', position: 'relative' }}>
                   <button
-                    onClick={() => setCompareItem(item)}
+                    onClick={() => openCompare(item)}
                     aria-label={partner ? `对比 ${item.originalFilename} 和保留的照片` : `查看大图 ${item.originalFilename}`}
                     style={{ flex: 1, padding: 0, border: 'none', background: 'none', cursor: 'zoom-in', position: 'relative' }}
                   >
@@ -2098,7 +2108,7 @@ export default function MyGalleryPage() {
                   </button>
                   {partner && (
                     <button
-                      onClick={() => setCompareItem(item)}
+                      onClick={() => openCompare(item)}
                       data-testid={`trash-keeper-${item.id}`}
                       aria-label={`对比 ${item.originalFilename} 和保留的 ${partner.originalFilename}`}
                       style={{ flex: 1, padding: 0, border: 'none', background: 'none', cursor: 'zoom-in', position: 'relative' }}
@@ -2109,7 +2119,7 @@ export default function MyGalleryPage() {
                         alt={partner.originalFilename}
                         style={{ width: '100%', aspectRatio: '1', objectFit: 'cover', display: 'block', opacity: partner.fileStatus && partner.fileStatus !== 'ok' ? 0.4 : 1 }}
                       />
-                      <span style={{ position: 'absolute', left: 4, top: 4, background: 'rgba(46,125,50,0.85)', color: '#fff', fontSize: '0.7rem', padding: '1px 6px', borderRadius: '8px' }}>保留</span>
+                      <span style={{ position: 'absolute', left: 4, top: 4, background: item.link?.state === 'ok' ? 'rgba(46,125,50,0.85)' : 'rgba(90,90,90,0.85)', color: '#fff', fontSize: '0.7rem', padding: '1px 6px', borderRadius: '8px' }}>{partnerLabel(item)}</span>
                     </button>
                   )}
                   {item.fileStatus && item.fileStatus !== 'ok' && (
@@ -2133,7 +2143,7 @@ export default function MyGalleryPage() {
                   )}
                   <div style={{ display: 'flex', gap: '6px', marginTop: 'auto', paddingTop: '4px' }}>
                     <button
-                      onClick={() => setCompareItem(item)}
+                      onClick={() => openCompare(item)}
                       data-testid={`trash-compare-${item.id}`}
                       style={{ flex: 1, background: 'none', border: '1px solid #ccc', borderRadius: '4px', padding: '4px 6px', cursor: 'pointer', minHeight: '32px' }}
                     >
@@ -2158,6 +2168,7 @@ export default function MyGalleryPage() {
       {compareItem && (
         <TrashCompareViewer
           item={compareItem}
+          gone={compareGone}
           onClose={() => setCompareItem(null)}
           onRestore={async (mediaId) => { await handleRestore(mediaId); setCompareItem(null); }}
         />
